@@ -270,11 +270,6 @@ textarea.inline { padding: 6px 8px; font-family: var(--font-ui); resize: none; l
 .plist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .pchip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px 2px 2px; font-size: 12px; }
 .pchip small { color: var(--muted); }
-.setup { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
-.setup[open] { display: grid; gap: 8px; }
-.setup summary { cursor: pointer; color: var(--accent); font-size: 12px; }
-.steps { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); display: grid; gap: 4px; }
-.steps a { color: var(--accent); }
 
 </style>
 </head>
@@ -3891,24 +3886,23 @@ const Core = (() => {
   }
 
   /* ---------------- collaboration: who did what, and shared diagrams ----------------
-     Members need nothing: they open a link and type their first name.
-     Behind the link: one file, espaces/<nom>.uml.json, in a private GitHub repository set up once by whoever
-     manages the diagrams, and an access key limited to that repository, carried in the link's #fragment
-     (never sent to the site's server). Anyone with the link can edit, like "anyone with the link" elsewhere.
-     Each save is a commit "<prénom>: <what changed>"; GitHub's file sha makes concurrent saves safe: the second
-     one is refused, merges what the first one did (Core.mergeStates) and saves again.                          */
-  const ME_KEY = "uml-agent-me", GH_KEY = "uml-agent-github", SPACES_KEY = "uml-agent-spaces", JOURNAL_KEY = "uml-agent-journal";
-  const GH = "https://api.github.com";
-  const MIN_GAP = 15000; // saves are grouped: GitHub accepts about 500 per hour for one key, shared by the whole team
+     Nobody configures anything: "Partager" gives a link, whoever opens it types a first name and works on the
+     same diagram, live. The diagram is kept in a small online database (Firebase Realtime Database, created once
+     by whoever deploys the site: CLOUD_URL below; rules in src/cloud-rules.json). The link's random id is the
+     access: anyone who has the link can edit, nobody can list the diagrams.
+     Node /spaces/<id> = { v, doc, by, t }. The rules only accept a write whose v is the current v + 1, so two
+     saves at once cannot overwrite each other: the refused one merges the other's work (Core.mergeStates) and
+     saves again. Without CLOUD_URL the "Partager" button is hidden and the history stays on this browser.      */
+  const CLOUD_URL = (window.UML_CLOUD_URL || "").replace(/\/+$/, "");
+  const ME_KEY = "uml-agent-me", SPACES_KEY = "uml-agent-shared", JOURNAL_KEY = "uml-agent-journal";
   const me = Object.assign({ uid: "", name: "" }, readStore(ME_KEY) || {});
   if (!me.uid) { me.uid = Math.random().toString(36).slice(2, 10); writeStore(ME_KEY, me); }
-  const ghConf = Object.assign({ token: "", repo: "" }, readStore(GH_KEY) || {}); // the manager's one-time setup
   const myName = () => me.name || "Anonyme";
   let journal = [];
   let logged = null;            // the state the journal last described
   const unpushed = new Set();   // journal entries not saved yet
   const sync = { state: "off", msg: "", at: 0 };
-  let pushTimer = null, pollTimer = null, pushing = false, pullP = null, lastPush = 0, holdUntil = 0;
+  let pushTimer = null, pollTimer = null, pushing = false, pullP = null, lastPush = 0, es = null, pendingRemote = null;
 
   /* ---------- journal ---------- */
   // called by afterChange: describes what changed since last time, in the name of whoever is at this keyboard
@@ -3917,10 +3911,13 @@ const Core = (() => {
     const d = Core.diffStates(logged, S);
     if (Core.isEmptyDiff(d)) return;
     const now = Date.now(), iso = new Date(now).toISOString();
-    for (const n of d.notes.added) { const x = S.model.notes.find((y) => y.id === n.id); if (x && !x.by) { x.by = myName(); x.at = iso; } }
-    for (const n of d.notes.changed) {
-      const x = S.model.notes.find((y) => y.id === n.id), old = logged.model.notes.find((y) => y.id === n.id);
-      if (x && old && x.text !== old.text) { x.eby = myName(); x.eat = iso; }
+    // notes are signed once there is a name to sign with
+    if (space || me.name) {
+      for (const n of d.notes.added) { const x = S.model.notes.find((y) => y.id === n.id); if (x && !x.by) { x.by = myName(); x.at = iso; } }
+      for (const n of d.notes.changed) {
+        const x = S.model.notes.find((y) => y.id === n.id), old = logged.model.notes.find((y) => y.id === n.id);
+        if (x && old && x.text !== old.text && x.by) { x.eby = myName(); x.eat = iso; }
+      }
     }
     logged = Core.clone(S);
     const desc = Core.describeDiff(d);
@@ -3959,100 +3956,53 @@ const Core = (() => {
     const d = new Date(t);
     return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) + " à " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
   }
-  const who = (e) => (e.uid === me.uid ? `${e.name} (toi)` : e.name);
+  const nameOf = (e) => (e.uid === me.uid && me.name ? me.name : e.name);
+  const who = (e) => (e.uid === me.uid ? (me.name ? `${me.name} (toi)` : "Toi") : e.name);
   function people() {
     const m = new Map();
-    for (const e of journal) { const p = m.get(e.uid) || { uid: e.uid, name: e.name, n: 0, t: 0 }; p.n++; p.t = Math.max(p.t, e.t); p.name = e.name; m.set(e.uid, p); }
+    for (const e of journal) { const p = m.get(e.uid) || { uid: e.uid, name: e.name, n: 0, t: 0 }; p.n++; p.t = Math.max(p.t, e.t); p.name = nameOf(e); m.set(e.uid, p); }
     return [...m.values()].sort((a, b) => b.t - a.t);
   }
-  // "who touched this": shown in the inspector of a class or a note
+  // "who touched this": shown in the inspector of a class or a note, once several people are involved
   function whoBox(ref) {
-    const es = journal.filter((e) => e.refs && e.refs.includes(ref));
-    if (!es.length) return "";
-    const first = es[0], last = es[es.length - 1];
-    return `<section class="isec who"><p>${avatar(last.name, last.uid)}<span>Dernière modif. par <b>${esc(who(last))}</b>, ${esc(ago(last.t))}${es.length > 1 && first.uid !== last.uid ? ` · d'abord par ${esc(who(first))}` : ""}</span></p></section>`;
+    if (!space && people().length < 2) return "";
+    const es_ = journal.filter((e) => e.refs && e.refs.includes(ref));
+    if (!es_.length) return "";
+    const first = es_[0], last = es_[es_.length - 1];
+    return `<section class="isec who"><p>${avatar(nameOf(last), last.uid)}<span>Dernière modif. par <b>${esc(who(last))}</b>, ${esc(ago(last.t))}${es_.length > 1 && first.uid !== last.uid ? ` · d'abord par ${esc(who(first))}` : ""}</span></p></section>`;
   }
 
-  /* ---------- GitHub API ---------- */
-  // messages are for the members: no GitHub words
-  function ghError(status, data) {
-    const m = (data && data.message) || "";
+  /* ---------- the online database (REST, no library) ---------- */
+  const cloudUrl = (path) => `${CLOUD_URL}/spaces/${path}.json`;
+  function cloudError(status) {
     if (status === 0) return "Pas de connexion: tes modifications sont gardées et partiront dès le retour du réseau.";
-    if (status === 401) return "Ce lien ne fonctionne plus (clé expirée ou changée): demande un nouveau lien à la personne qui l'a créé.";
-    if (status === 429 || (status === 403 && /rate limit/i.test(m))) return "Beaucoup d'enregistrements d'un coup: on réessaie dans une minute, rien n'est perdu.";
-    if (status === 403) return "Ce lien ne permet pas d'enregistrer: demande le lien complet à la personne qui l'a créé.";
-    if (status === 404) return "Diagramme introuvable: le lien est peut-être incomplet.";
-    return `Enregistrement impossible pour l'instant (erreur ${status}${m ? ": " + m : ""}).`;
+    if (status === 401 || status === 403) return "Enregistrement refusé.";
+    return `Enregistrement impossible pour l'instant (erreur ${status}).`;
   }
-  async function gh(path, { method = "GET", body = null, etag = null, token = (space && space.key) || ghConf.token } = {}) {
-    const headers = { Accept: "application/vnd.github+json" };
-    if (token) headers.Authorization = "Bearer " + token;
-    if (etag) headers["If-None-Match"] = etag;
-    if (body) headers["Content-Type"] = "application/json";
+  async function cloud(path, { method = "GET", body } = {}) {
     let r;
-    try { r = await fetch(GH + path, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: "no-store" }); }
-    catch (e) { const err = new Error(ghError(0)); err.status = 0; throw err; }
-    if (r.status === 304) return { status: 304 };
+    try { r = await fetch(cloudUrl(path), { method, body: body === undefined ? undefined : JSON.stringify(body), cache: "no-store" }); }
+    catch (e) { const err = new Error(cloudError(0)); err.status = 0; throw err; }
     let data = null;
     try { data = await r.json(); } catch (e) { /* empty body */ }
-    if (!r.ok) {
-      const err = new Error(ghError(r.status, data)); err.status = r.status;
-      err.rate = r.status === 429 || (r.status === 403 && /rate limit/i.test((data && data.message) || ""));
-      throw err;
-    }
-    return { status: r.status, data, etag: r.headers.get("ETag") };
+    if (!r.ok) { const err = new Error(cloudError(r.status)); err.status = r.status; throw err; }
+    return data;
   }
-  function b64encode(str) {
-    const bytes = new TextEncoder().encode(str);
-    let bin = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    return btoa(bin);
+  function parseNode(node) {
+    if (!node || typeof node.v !== "number" || typeof node.doc !== "string") return null;
+    try { return { v: node.v, doc: Core.readSpaceDoc(JSON.parse(node.doc)) }; } catch (e) { return null; }
   }
-  function b64decode(b64) {
-    const bin = atob(String(b64).replace(/\s/g, ""));
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    return new TextDecoder().decode(bytes);
-  }
-  const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
-  const contentsUrl = (sp) => `/repos/${sp.repo}/contents/${encPath(sp.path)}${sp.branch ? "?ref=" + encodeURIComponent(sp.branch) : ""}`;
-  async function readRemote(sp, etag, token) {
-    const r = await gh(contentsUrl(sp), { etag, token });
-    if (r.status === 304) return null;
-    // files over 1 MB come without content: read the blob instead
-    const text = r.data.content ? b64decode(r.data.content) : b64decode((await gh(`/repos/${sp.repo}/git/blobs/${r.data.sha}`, { token })).data.content);
-    let data;
-    try { data = JSON.parse(text); } catch (e) { throw new Error("Ce diagramme partagé est illisible."); }
-    return { sha: r.data.sha, etag: r.etag, doc: Core.readSpaceDoc(data) };
-  }
-  async function writeRemote(sp, doc, message, token) {
-    const body = { message, content: b64encode(JSON.stringify(doc, null, 1)) };
-    if (sp.branch) body.branch = sp.branch;
-    if (sp.sha) body.sha = sp.sha;
-    const r = await gh(`/repos/${sp.repo}/contents/${encPath(sp.path)}`, { method: "PUT", body, token });
-    return r.data.content.sha;
-  }
-  async function exists(sp, token) { try { await gh(contentsUrl(sp), { token }); return true; } catch (e) { if (e.status === 404) return false; throw e; } }
-  async function listSpaces(repo, token) {
-    try {
-      const r = await gh(`/repos/${repo}/contents/espaces`, { token });
-      return (Array.isArray(r.data) ? r.data : []).filter((f) => f.type === "file" && /\.uml\.json$/.test(f.name)).map((f) => ({ repo, branch: "", path: f.path, name: f.name.replace(/\.uml\.json$/, "") }));
-    } catch (e) { if (e.status === 404) return []; throw e; }
-  }
-  // on GitHub Pages (<owner>.github.io/<site>/) the site's own repository must not hold the diagrams
-  function siteRepo() {
-    const h = location.hostname.match(/^([\w-]+)\.github\.io$/i), seg = location.pathname.split("/").filter(Boolean)[0];
-    return h ? { owner: h[1], repo: seg && !/\.html?$/.test(seg) ? `${h[1]}/${seg}` : `${h[1]}/${h[1]}.github.io` } : null;
-  }
-  const suggestedRepo = () => ghConf.repo || (siteRepo() ? `${siteRepo().owner}/uml-espaces` : "");
-  const validRepo = (r) => /^[\w.-]+\/[\w.-]+$/.test(r);
+  const writeNode = (id, v, doc) => cloud(id, { method: "PUT", body: { v, doc: JSON.stringify(doc), by: myName().slice(0, 60), t: Date.now() } });
+  function newId() { const a = new Uint8Array(15); crypto.getRandomValues(a); return [...a].map((x) => "abcdefghijklmnopqrstuvwxyz0123456789"[x % 36]).join("") + Date.now().toString(36).slice(-4); }
+  const validId = (id) => /^[a-z0-9]{16,40}$/.test(id || "");
 
   /* ---------- sync ---------- */
-  const spaceKey = (sp) => `${STORE_KEY}@${sp.repo}/${sp.branch || ""}/${sp.path}`;
+  const spaceKey = (id) => `${STORE_KEY}@${id}`;
   const busy = () => drag || !$("#inlineEd").hidden || !$("#inlineTa").hidden;
   const pendingChanges = () => !!space && (snapshot() !== space.base || unpushed.size > 0);
-  function saveSpaceCache() { if (space) writeStore(spaceKey(space), { state: S, base: space.base, sha: space.sha, journal, unpushed: [...unpushed], key: space.key }); }
+  function saveSpaceCache() { if (space) writeStore(spaceKey(space.id), { state: S, base: space.base, v: space.v, journal, unpushed: [...unpushed] }); }
   function setSync(state, msg = "") { sync.state = state; sync.msg = msg; if (state === "ok") sync.at = Date.now(); renderCollabBtn(); renderSyncBox(); }
+  const settled = () => setSync(pendingChanges() ? "dirty" : "ok");
 
   function applyRemote(remote) {
     const before = S, now = snapshot();
@@ -4061,7 +4011,7 @@ const Core = (() => {
     let conflicts = [];
     if (!space.base || now === space.base) S = theirs;
     else { const m = Core.mergeStates(JSON.parse(space.base), S, theirs); S = prepare(m.state); conflicts = m.conflicts; }
-    space.base = theirsStr; space.sha = remote.sha; space.etag = remote.etag;
+    space.base = theirsStr; space.v = remote.v;
     // what the others just did is highlighted, like an import
     const d = Core.diffStates(before, S);
     recent = fresh();
@@ -4072,121 +4022,143 @@ const Core = (() => {
     fixSel();
     afterChange({ inspector: !$("#inspector").contains(document.activeElement) });
     if (conflicts.length) toast(`${conflicts.length} élément${conflicts.length > 1 ? "s" : ""} modifié${conflicts.length > 1 ? "s" : ""} en même temps par quelqu'un d'autre: ta version est gardée.`);
-    if (snapshot() !== space.base) schedulePush(500);
+    if (snapshot() !== space.base) schedulePush(300);
     renderActivity();
   }
+  // a newer version arrived: apply it now, or as soon as the user stops dragging or typing in place
+  function offerRemote(remote) {
+    if (!space || !remote || remote.v <= space.v) return;
+    if (busy()) pendingRemote = remote; else applyRemote(remote);
+  }
+  setInterval(() => { if (pendingRemote && space && !busy()) { const r = pendingRemote; pendingRemote = null; offerRemote(r); } }, 700);
+
   function pull(opts) { if (!pullP) pullP = doPull(opts || {}).finally(() => { pullP = null; }); return pullP; }
   async function doPull({ force = false }) {
-    if (!space || (!force && busy())) return;
+    if (!space) return;
+    const id = space.id;
     try {
-      const remote = await readRemote(space, force ? null : space.etag);
-      if (!space) return;
-      if (remote && remote.sha !== space.sha) applyRemote(remote);
-      else if (remote) space.etag = remote.etag;
-      if (sync.state !== "sending" && sync.state !== "wait") setSync(space.readOnly ? "ro" : pendingChanges() ? "dirty" : "ok");
-    } catch (e) { setSync("err", e.message); }
+      if (!force) { const v = await cloud(`${id}/v`); if (!space || space.id !== id || typeof v !== "number" || v <= space.v) { if (space && sync.state === "offline") settled(); return; } }
+      const remote = parseNode(await cloud(id));
+      if (space && space.id === id && remote) offerRemote(remote);
+      if (space && sync.state !== "sending") settled();
+    } catch (e) { setSync(e.status === 0 ? "offline" : "err", e.message); }
   }
-  // a few seconds after the last edit, and at most every MIN_GAP; `now` skips the wait (leaving the page)
-  function schedulePush(delay = 3000, { now = false } = {}) {
-    if (!space || space.readOnly) return;
-    clearTimeout(pushTimer);
-    if (sync.state !== "sending" && sync.state !== "wait") setSync("dirty");
-    const wait = now ? 0 : Math.max(delay, lastPush + MIN_GAP - Date.now(), holdUntil - Date.now());
-    pushTimer = setTimeout(push, wait);
+  // live updates: the database streams every change (server-sent events); a slow check stays as a safety net
+  function listen() {
+    stopListening();
+    if (!space || typeof EventSource === "undefined") return;
+    const id = space.id;
+    let node = null;
+    es = new EventSource(cloudUrl(id));
+    const onData = (ev, patch) => {
+      if (!space || space.id !== id) return;
+      let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
+      if (!msg || typeof msg.path !== "string") return;
+      if (msg.path === "/") node = patch ? Object.assign(node || {}, msg.data) : msg.data;
+      else { node = node || {}; node[msg.path.replace(/^\//, "").split("/")[0]] = msg.data; }
+      offerRemote(parseNode(node));
+      if (sync.state === "offline") settled();
+    };
+    es.addEventListener("put", (ev) => onData(ev, false));
+    es.addEventListener("patch", (ev) => onData(ev, true));
+    es.onerror = () => { if (space && space.id === id && sync.state !== "sending" && es && es.readyState !== EventSource.OPEN) setSync("offline", "Reconnexion…"); };
   }
-  function commitMessage(entries) {
-    const mine = entries.filter((e) => e.uid === me.uid);
-    if (!mine.length) return `${myName()}: mise à jour du diagramme`;
-    const head = `${myName()}: ${mine[mine.length - 1].text}${mine.length > 1 ? ` (+${mine.length - 1})` : ""}`;
-    return mine.length > 1 ? head + "\n\n" + mine.map((e) => "- " + e.text).join("\n") : head;
-  }
-  async function push(attempt = 0) {
-    if (!space || space.readOnly) return;
-    if (pushing || busy()) { schedulePush(1200); return; }
-    if (!pendingChanges()) { setSync("ok"); return; }
-    pushing = true; setSync("sending");
-    const sp = space, snap = snapshot(), ids = [...unpushed];
-    try {
-      lastPush = Date.now();
-      const sha = await writeRemote(sp, Core.spaceDoc(JSON.parse(snap), journal), commitMessage(journal.filter((e) => unpushed.has(e.id))));
-      if (space !== sp) return;
-      sp.sha = sha; sp.base = snap; sp.etag = null;
-      ids.forEach((id) => unpushed.delete(id));
-      saveSpaceCache();
-      setSync("ok");
-    } catch (e) {
-      pushing = false;
-      // someone saved first: take their version, merge ours into it, save again
-      if ((e.status === 409 || e.status === 422) && attempt < 4 && space === sp) {
-        await new Promise((r) => setTimeout(r, 400 + attempt * 600));
-        await pull({ force: true });
-        return push(attempt + 1);
-      }
-      if (e.rate) { holdUntil = Date.now() + 60000; setSync("wait", e.message); schedulePush(60000); return; }
-      setSync("err", e.message);
-      if (e.status === 0 || e.status >= 500 || e.status === 409) schedulePush(15000);
-    } finally { pushing = false; }
-    if (pendingChanges()) schedulePush(1500);
-  }
+  function stopListening() { if (es) { es.close(); es = null; } }
   function loop() {
     clearTimeout(pollTimer);
     if (!space) return;
-    const delay = !space.key ? 75000 : document.hidden ? 60000 : 8000;
-    pollTimer = setTimeout(async () => { await pull(); loop(); }, delay);
+    pollTimer = setTimeout(async () => { await pull(); loop(); }, document.hidden ? 60000 : 20000);
+  }
+  // a second after the last edit, and at most every 3 s
+  function schedulePush(delay = 1000, { now = false } = {}) {
+    if (!space) return;
+    clearTimeout(pushTimer);
+    if (sync.state !== "sending") setSync("dirty");
+    pushTimer = setTimeout(push, now ? 0 : Math.max(delay, lastPush + 3000 - Date.now()));
+  }
+  async function push(attempt = 0) {
+    if (!space) return;
+    if (pushing || busy()) { schedulePush(800); return; }
+    if (!pendingChanges()) { settled(); return; }
+    pushing = true; setSync("sending");
+    const sp = space, snap = snapshot(), ids = [...unpushed], v = sp.v + 1;
+    try {
+      lastPush = Date.now();
+      await writeNode(sp.id, v, Core.spaceDoc(JSON.parse(snap), journal));
+      if (space !== sp) return;
+      if (sp.v < v) { sp.v = v; sp.base = snap; }
+      ids.forEach((id) => unpushed.delete(id));
+      saveSpaceCache();
+      settled();
+    } catch (e) {
+      pushing = false;
+      // refused: someone saved first. Take their version, merge ours into it, save again
+      if ((e.status === 401 || e.status === 403) && attempt < 5 && space === sp) {
+        await pull({ force: true });
+        return push(attempt + 1);
+      }
+      setSync(e.status === 0 ? "offline" : "err", e.status === 401 || e.status === 403 ? "Le diagramme est peut-être trop gros pour être enregistré." : e.message);
+      if (e.status === 0 || e.status >= 500) schedulePush(10000);
+    } finally { pushing = false; }
+    if (pendingChanges()) schedulePush(800);
   }
   document.addEventListener("visibilitychange", () => {
     if (!space) return;
     if (document.hidden) { if (pendingChanges()) schedulePush(0, { now: true }); }
     else { pull(); loop(); }
   });
-  window.addEventListener("beforeunload", (e) => { if (space && !space.readOnly && pendingChanges()) { push(); e.preventDefault(); e.returnValue = ""; } });
+  window.addEventListener("online", () => { if (space) { pull({ force: true }); if (pendingChanges()) schedulePush(0, { now: true }); } });
+  window.addEventListener("beforeunload", (e) => { if (space && pendingChanges()) { push(); e.preventDefault(); e.returnValue = ""; } });
 
-  function rememberSpace(sp, name) {
-    const list = (readStore(SPACES_KEY) || []).filter((x) => !(x.repo === sp.repo && x.path === sp.path));
-    list.unshift({ repo: sp.repo, branch: sp.branch || "", path: sp.path, key: sp.key || "", name, t: Date.now() });
+  function rememberSpace(id, name) {
+    const list = (readStore(SPACES_KEY) || []).filter((x) => x.id !== id);
+    list.unshift({ id, name, t: Date.now() });
     writeStore(SPACES_KEY, list.slice(0, 12));
   }
-  const spaceUrl = (sp) => `${location.origin === "null" ? "file://" : location.origin}${location.pathname}?gh=${encodeURIComponent(sp.repo)}&f=${encodeURIComponent(sp.path)}${sp.branch ? "&b=" + encodeURIComponent(sp.branch) : ""}${sp.key ? "#cle=" + encodeURIComponent(sp.key) : ""}`;
+  const spaceUrl = (id) => `${location.origin === "null" ? "file://" : location.origin}${location.pathname}?p=${id}`;
 
-  async function openSpace(sp) {
+  async function openSpace(id) {
     setSync("loading");
-    const remote = await readRemote(sp, null, sp.key || ghConf.token);
-    clearTimeout(pushTimer); clearTimeout(pollTimer);
-    const cache = readStore(spaceKey(sp));
-    const key = sp.key || (cache && cache.key) || (ghConf.repo === sp.repo ? ghConf.token : "");
-    space = { repo: sp.repo, branch: sp.branch || "", path: sp.path, key, sha: null, base: null, etag: null, readOnly: !key };
-    unpushed.clear();
+    const node = await cloud(id);
+    const remote = parseNode(node);
+    if (!remote) { const err = new Error("Ce lien ne mène à aucun diagramme: il a peut-être été mal copié."); err.status = 404; throw err; }
+    clearTimeout(pushTimer); clearTimeout(pollTimer); stopListening();
+    const cache = readStore(spaceKey(id));
+    space = { id, v: 0, base: null };
+    unpushed.clear(); pendingRemote = null;
     journal = cache && Array.isArray(cache.journal) ? cache.journal : [];
     // edits made last time and never saved (offline, tab closed): merge them in
-    if (cache && cache.state && cache.base && JSON.stringify(cache.state) !== cache.base && key) {
-      try { S = prepare(cache.state); space.base = cache.base; (cache.unpushed || []).forEach((id) => unpushed.add(id)); } catch (e) { space.base = null; }
+    if (cache && cache.state && cache.base && JSON.stringify(cache.state) !== cache.base) {
+      try { S = prepare(cache.state); space.base = cache.base; (cache.unpushed || []).forEach((x) => unpushed.add(x)); } catch (e) { space.base = null; }
     }
     undoStack = []; redoStack = [];
     clearSel(); closeInline(false);
     applyRemote(remote);
     recent = fresh();
     render(); fit();
-    history.replaceState(null, "", spaceUrl(space));
-    rememberSpace(space, S.model.name);
-    setSync(space.readOnly ? "ro" : pendingChanges() ? "dirty" : "ok");
-    loop();
+    history.replaceState(null, "", spaceUrl(id));
+    rememberSpace(id, S.model.name);
+    settled();
+    listen(); loop();
     renderActivity();
   }
   async function createSpace() {
-    const { repo, token } = ghConf;
-    const slug = String(S.model.name || "projet").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "projet";
-    const sp = { repo, branch: "", path: `espaces/${slug}.uml.json`, sha: null, key: token };
-    for (let i = 2; await exists(sp, token); i++) sp.path = `espaces/${slug}-${i}.uml.json`;
+    // what I did before sharing now carries my name
+    journal.forEach((e) => { if (e.uid === me.uid) e.name = myName(); });
     const e = logEvent(`a partagé le diagramme « ${S.model.name} »`);
-    await writeRemote(sp, Core.spaceDoc(S, journal), `${myName()}: ${e.text}`, token);
+    let id = newId();
+    for (let i = 0; ; i++) {
+      try { await writeNode(id, 1, Core.spaceDoc(S, journal)); break; }
+      catch (err) { if ((err.status === 401 || err.status === 403) && i < 2) { id = newId(); continue; } journal = journal.filter((x) => x !== e); throw err; }
+    }
     writeStore(JOURNAL_KEY, journal);
-    await openSpace(sp);
+    await openSpace(id);
   }
   async function leaveSpace() {
     if (!space) return;
-    if (pendingChanges() && !space.readOnly) { clearTimeout(pushTimer); await push(); }
-    clearTimeout(pushTimer); clearTimeout(pollTimer);
-    space = null; unpushed.clear();
+    if (pendingChanges()) { clearTimeout(pushTimer); await push(); }
+    clearTimeout(pushTimer); clearTimeout(pollTimer); stopListening();
+    space = null; unpushed.clear(); pendingRemote = null;
     history.replaceState(null, "", location.pathname);
     S = load() || prepare(exampleState());
     journal = readStore(JOURNAL_KEY) || [];
@@ -4197,10 +4169,11 @@ const Core = (() => {
   }
 
   /* ---------- header button ---------- */
-  const SYNC_TEXT = { loading: "Chargement…", ok: "Enregistré", dirty: "Modifs en attente", sending: "Enregistrement…", wait: "En attente", err: "Pas enregistré", ro: "Lecture seule" };
-  const SYNC_DOT = { loading: "info", ok: "ok", dirty: "info", sending: "info", wait: "warn", err: "err", ro: "warn" };
+  const SYNC_TEXT = { loading: "Chargement…", ok: "Enregistré", dirty: "Modifs en attente", sending: "Enregistrement…", offline: "Hors ligne", err: "Pas enregistré" };
+  const SYNC_DOT = { loading: "info", ok: "ok", dirty: "info", sending: "info", offline: "warn", err: "err" };
   function renderCollabBtn() {
     const b = $("#btnCollab");
+    b.hidden = !CLOUD_URL;
     if (!space) { b.innerHTML = "Partager"; b.title = "Travailler à plusieurs sur ce diagramme"; return; }
     const active = people().filter((p) => Date.now() - p.t < 15 * 60000).slice(0, 3);
     b.innerHTML = `<span class="dot ${SYNC_DOT[sync.state] || "info"}"></span><span class="avs">${active.map((p) => avatar(p.name, p.uid)).join("")}</span>Partagé`;
@@ -4211,7 +4184,7 @@ const Core = (() => {
   let actWho = "", actLayout = false;
   function renderSyncBox() {
     const box = $("#syncBox"); if (!box) return;
-    if (!space) { box.innerHTML = `<p>Historique de ce diagramme sur ce navigateur.</p><button class="btn small" id="actShare">Travailler à plusieurs…</button>`; return; }
+    if (!space) { box.innerHTML = `<p>Historique de ce diagramme sur ce navigateur.</p>${CLOUD_URL ? `<button class="btn small" id="actShare">Travailler à plusieurs…</button>` : ""}`; return; }
     const st = sync.state === "ok" && sync.at ? `Enregistré ${ago(sync.at)}` : SYNC_TEXT[sync.state] || "";
     box.innerHTML = `<p><b>${esc(S.model.name)}</b> · diagramme partagé</p><p class="syncline"><span class="dot ${SYNC_DOT[sync.state] || "info"}"></span><span>${esc(st)}${sync.msg ? ` · ${esc(sync.msg)}` : ""}</span></p>`;
   }
@@ -4219,9 +4192,9 @@ const Core = (() => {
     renderCollabBtn(); renderSyncBox();
     const pane = $("#pane-activity"); if (!pane || pane.hidden) return;
     const ps = people();
-    $("#people").innerHTML = ps.length > 1 || space ? ps.map((p) => `<button class="person${actWho === p.uid ? " on" : ""}" data-uid="${esc(p.uid)}" title="Voir seulement ${esc(p.name)}">${avatar(p.name, p.uid)}<span><b>${esc(who(p))}</b><small>${Date.now() - p.t < 5 * 60000 ? '<span class="dot ok"></span> actif' : esc(ago(p.t))} · ${p.n} modif.</small></span></button>`).join("") : "";
+    $("#people").innerHTML = ps.length > 1 || space ? ps.map((p) => `<button class="person${actWho === p.uid ? " on" : ""}" data-uid="${esc(p.uid)}" title="Voir seulement ${esc(p.name)}">${avatar(p.name, p.uid)}<span><b>${esc(p.uid === me.uid ? who(p) : p.name)}</b><small>${Date.now() - p.t < 5 * 60000 ? '<span class="dot ok"></span> actif' : esc(ago(p.t))} · ${p.n} modif.</small></span></button>`).join("") : "";
     const list = journal.filter((e) => (!actWho || e.uid === actWho) && (actLayout || e.kind !== "layout")).slice(-200).reverse();
-    $("#journal").innerHTML = list.length ? list.map((e) => `<li data-ref="${esc((e.refs || [])[0] || "")}"${(e.refs || []).length ? ' class="go" title="Afficher sur le diagramme"' : ""}>${avatar(e.name, e.uid)}<div><p><b>${esc(who(e))}</b> ${esc(e.text)}</p><small>${esc(ago(e.t))}${space && unpushed.has(e.id) ? " · pas encore enregistré" : ""}</small></div></li>`).join("")
+    $("#journal").innerHTML = list.length ? list.map((e) => `<li data-ref="${esc((e.refs || [])[0] || "")}"${(e.refs || []).length ? ' class="go" title="Afficher sur le diagramme"' : ""}>${avatar(nameOf(e), e.uid)}<div><p><b>${esc(who(e))}</b> ${esc(e.text)}</p><small>${esc(ago(e.t))}${space && unpushed.has(e.id) ? " · pas encore enregistré" : ""}</small></div></li>`).join("")
       : `<li class="empty">Rien pour l'instant. Chaque modification apparaîtra ici avec son auteur et l'heure.</li>`;
   }
   $("#left").addEventListener("click", (ev) => {
@@ -4239,97 +4212,52 @@ const Core = (() => {
   setInterval(() => { if (!document.hidden) renderActivity(); }, 30000);
 
   /* ---------- dialogs ---------- */
-  // members: one question, their first name
-  function askName({ title = "Bienvenue !", then = null } = {}) {
-    openModal(title, `
+  // whoever opens a link: one question, their first name
+  function askName() {
+    openModal("Bienvenue !", `
       <p>Tu travailles sur <b>${esc(S.model.name)}</b> avec ton équipe. Tes modifications sont enregistrées toutes seules et chacun voit celles des autres.</p>
       <label class="fld">Ton prénom <input id="wName" value="${esc(me.name)}" placeholder="Ex. Camille" autocomplete="given-name"></label>
       <p class="small">Il apparaît sur tes notes et dans l'historique.</p>`,
       `<button class="btn primary" id="wGo">C'est parti</button>`);
-    const go = () => { const v = $("#wName").value.trim(); if (!v) { $("#wName").focus(); return; } me.name = v; writeStore(ME_KEY, me); closeModal(); renderActivity(); if (then) then(); };
+    const go = () => { const v = $("#wName").value.trim(); if (!v) { $("#wName").focus(); return; } me.name = v; writeStore(ME_KEY, me); closeModal(); renderActivity(); };
     $("#wGo").addEventListener("click", go);
     $("#wName").addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
     $("#wName").focus();
   }
-  const SETUP_HELP = `<ol class="steps">
-      <li>Crée un dépôt GitHub <b>privé</b> et vide, par exemple <span class="mono">uml-espaces</span>: <a href="https://github.com/new?name=uml-espaces&amp;visibility=private" target="_blank" rel="noopener">créer le dépôt</a>.</li>
-      <li>Crée une clé limitée à ce dépôt: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">nouvelle clé</a>.
-        Durée: la plus longue · <i>Repository access</i>: <i>Only select repositories</i> → ce dépôt · <i>Permissions</i>: <b>Contents → Read and write</b> · <i>Generate token</i>.</li>
-      <li>Colle le nom du dépôt et la clé ci-dessous.</li></ol>
-    <p class="small">La clé voyage dans les liens que tu partages: toute personne qui a un lien peut modifier les diagrammes de ce dépôt, et rien d'autre.</p>`;
-  // whoever manages the diagrams: a one-time setup, then "create a link"
   function openCollab() {
     if (space) return openSpacePanel();
-    const recentList = (readStore(SPACES_KEY) || []).filter((x) => x.key).slice(0, 5);
-    const configured = !!(ghConf.repo && ghConf.token);
+    const recentList = (readStore(SPACES_KEY) || []).slice(0, 5);
     openModal("Travailler à plusieurs", `
       <p>Crée un lien et envoie-le: ceux qui l'ouvrent travaillent sur ce diagramme avec toi, sans compte ni installation. Chacun voit qui a fait quoi, et quand.</p>
       <label class="fld">Ton prénom <input id="cName" value="${esc(me.name)}" placeholder="Ex. Camille" autocomplete="given-name"></label>
-      ${recentList.length ? `<div class="recent"><h4>Diagrammes partagés ouverts récemment</h4>${recentList.map((x, i) => `<button class="linkbtn" data-recent="${i}">${esc(x.name || x.path)}<small>${esc(ago(x.t))}</small></button>`).join("")}</div>` : ""}
-      <details class="setup"${configured ? "" : " open"}><summary>Configuration (une seule fois, par la personne qui gère les diagrammes)</summary>
-        ${SETUP_HELP}
-        <label class="fld">Dépôt <input id="cRepo" class="mono" value="${esc(suggestedRepo())}" placeholder="ton-compte/uml-espaces" spellcheck="false"></label>
-        <label class="fld">Clé <input id="cToken" type="password" class="mono" value="${esc(ghConf.token)}" placeholder="github_pat_…" spellcheck="false" autocomplete="off"></label>
-        <div class="btnrow"><button class="btn small" id="cList">Voir les diagrammes déjà partagés</button></div>
-        <div id="cSpaces"></div>
-      </details>
+      ${recentList.length ? `<div class="recent"><h4>Diagrammes partagés ouverts récemment</h4>${recentList.map((x, i) => `<button class="linkbtn" data-recent="${i}">${esc(x.name || "Diagramme")}<small>${esc(ago(x.t))}</small></button>`).join("")}</div>` : ""}
       <p id="cStatus" class="cstatus" aria-live="polite"></p>`,
       `<button class="btn" id="cCancel">Annuler</button><button class="btn primary" id="cCreate">Créer le lien de partage</button>`);
     const status = (t, cls = "") => { const s = $("#cStatus"); s.className = "cstatus " + cls; s.textContent = t; };
     const needName = () => { const v = $("#cName").value.trim(); if (!v) { status("Indique ton prénom: il apparaît sur tes notes et dans l'historique.", "err"); $("#cName").focus(); return false; } me.name = v; writeStore(ME_KEY, me); return true; };
-    // checks the one-time setup, with the safety rules: a limited key, a repository of its own
-    async function checkSetup() {
-      const repo = $("#cRepo").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$|\/$/g, ""), token = $("#cToken").value.trim();
-      const open = () => ($(".setup").open = true);
-      if (!validRepo(repo)) { open(); status("Indique le dépôt sous la forme ton-compte/uml-espaces (étape 1).", "err"); $("#cRepo").focus(); return false; }
-      const site = siteRepo();
-      if (site && site.repo.toLowerCase() === repo.toLowerCase()) { open(); status("Choisis un dépôt à part, pas celui du site: ceux qui ont un lien pourraient modifier le site.", "err"); return false; }
-      if (!token) { open(); status("Colle la clé (étape 2).", "err"); $("#cToken").focus(); return false; }
-      if (!/^github_pat_/.test(token)) { open(); status("Cette clé ouvre tous tes dépôts: crée une clé limitée à un seul dépôt (elle commence par github_pat_), voir l'étape 2.", "err"); return false; }
-      status("Vérification…");
-      try {
-        const r = await gh(`/repos/${repo}`, { token });
-        Object.assign(ghConf, { repo, token }); writeStore(GH_KEY, ghConf);
-        status(r.data.private ? "Configuration OK." : "Configuration OK. Attention: ce dépôt est public, tout le monde peut lire les diagrammes.", "ok");
-        return true;
-      } catch (e) {
-        open();
-        status(e.status === 401 ? "Clé refusée par GitHub: vérifie que tu l'as copiée en entier." : e.status === 404 ? "Dépôt introuvable avec cette clé: vérifie son nom et que la clé y a accès (étape 2)." : e.message, "err");
-        return false;
-      }
-    }
     async function go(fn) {
       $$("#mFoot button, #mBody button").forEach((b) => (b.disabled = true));
+      status("Un instant…");
       try { await fn(); closeModal(); openSpacePanel(); }
-      catch (e) {
-        status(e.status === 403 ? "La clé ne permet pas d'écrire: dans ses permissions, mets Contents sur « Read and write »." : e.message, "err");
-        setSync(space ? sync.state : "off");
-      } finally { $$("#mFoot button, #mBody button").forEach((b) => (b.disabled = false)); }
+      catch (e) { status(e.message, "err"); setSync(space ? sync.state : "off"); }
+      finally { $$("#mFoot button, #mBody button").forEach((b) => (b.disabled = false)); }
     }
     $("#cCancel").addEventListener("click", closeModal);
-    $("#cCreate").addEventListener("click", async () => { if (needName() && (await checkSetup())) go(createSpace); });
-    $("#cList").addEventListener("click", async () => {
-      if (!(await checkSetup())) return;
-      try {
-        const list = await listSpaces(ghConf.repo, ghConf.token);
-        $("#cSpaces").innerHTML = list.length ? list.map((x, i) => `<button class="linkbtn" data-space="${i}">${esc(x.name)}<small>ouvrir</small></button>`).join("") : `<p class="small">Aucun diagramme partagé pour l'instant.</p>`;
-        $("#cSpaces").onclick = (ev) => { const b = ev.target.closest("[data-space]"); if (b && needName()) go(() => openSpace({ ...list[+b.dataset.space], key: ghConf.token })); };
-      } catch (e) { status(e.message, "err"); }
-    });
-    $$("[data-recent]").forEach((b) => b.addEventListener("click", () => { if (needName()) go(() => openSpace(recentList[+b.dataset.recent])); }));
+    $("#cCreate").addEventListener("click", () => { if (needName()) go(createSpace); });
+    $("#cName").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#cCreate").click(); });
+    $$("[data-recent]").forEach((b) => b.addEventListener("click", () => { if (needName()) go(() => openSpace(recentList[+b.dataset.recent].id)); }));
     (me.name ? $("#cCreate") : $("#cName")).focus();
   }
   function openSpacePanel() {
-    const url = spaceUrl(space), ps = people();
+    const url = spaceUrl(space.id), ps = people();
     openModal("Diagramme partagé", `
-      ${space.readOnly ? `<p class="callout">Lecture seule: ce lien est incomplet. Demande le lien complet à la personne qui l'a créé pour pouvoir modifier.</p>` : `
       <label class="fld">Envoie ce lien à ton équipe <span class="row2"><input id="sUrl" class="mono" readonly value="${esc(url)}"><button class="btn primary" id="sCopy">Copier le lien</button></span></label>
-      <p class="small">Ils l'ouvrent, tapent leur prénom, et c'est tout. Toute personne qui a ce lien peut modifier le diagramme.</p>`}
+      <p class="small">Ils l'ouvrent, tapent leur prénom, et c'est tout. Toute personne qui a ce lien peut modifier le diagramme.</p>
       <p class="syncline"><span class="dot ${SYNC_DOT[sync.state] || "info"}"></span><span>${esc(SYNC_TEXT[sync.state] || "")}${sync.msg ? " · " + esc(sync.msg) : ""}</span></p>
       <label class="fld">Ton prénom <input id="sName" value="${esc(me.name)}" placeholder="Ex. Camille"></label>
-      ${ps.length ? `<div><h4>Qui a participé</h4><div class="plist">${ps.map((p) => `<span class="pchip">${avatar(p.name, p.uid)}${esc(who(p))} <small>${esc(ago(p.t))}</small></span>`).join("")}</div></div>` : ""}`,
+      ${ps.length ? `<div><h4>Qui a participé</h4><div class="plist">${ps.map((p) => `<span class="pchip">${avatar(p.name, p.uid)}${esc(p.uid === me.uid ? who(p) : p.name)} <small>${esc(ago(p.t))}</small></span>`).join("")}</div></div>` : ""}`,
       `<button class="btn danger" id="sLeave">Revenir à mon diagramme</button><button class="btn" id="sOk">Fermer</button>`);
-    if (!space.readOnly) $("#sCopy").addEventListener("click", (e) => copyText(url, e.target, $("#sUrl")));
+    $("#sCopy").addEventListener("click", (e) => copyText(url, e.target, $("#sUrl")));
     $("#sName").addEventListener("change", (e) => { const v = e.target.value.trim(); if (v) { me.name = v; writeStore(ME_KEY, me); renderActivity(); } });
     $("#sOk").addEventListener("click", closeModal);
     $("#sLeave").addEventListener("click", async () => { closeModal(); await leaveSpace(); toast("Tu es revenu à ton diagramme. Le diagramme partagé reste accessible par son lien."); });
@@ -4341,19 +4269,18 @@ const Core = (() => {
     logged = Core.clone(S);
     setSync("off");
     renderActivity();
-    const q = new URLSearchParams(location.search), h = new URLSearchParams(location.hash.slice(1));
-    const repo = q.get("gh"), path = q.get("f");
-    if (!repo || !path || !validRepo(repo)) return;
-    const sp = { repo, branch: q.get("b") || "", path, key: h.get("cle") || "" };
+    const id = new URLSearchParams(location.search).get("p");
+    if (!id) return;
+    if (!CLOUD_URL || !validId(id)) { history.replaceState(null, "", location.pathname); return; }
     try {
-      await openSpace(sp);
+      await openSpace(id);
       if (!me.name) askName();
       else toast(`Bonjour ${me.name}: tu travailles sur « ${S.model.name} » avec ton équipe.`);
     } catch (e) {
       setSync("off");
+      history.replaceState(null, "", location.pathname);
       openModal("Lien impossible à ouvrir", `<p class="callout err">${esc(e.message)}</p><p>Tu peux continuer sur ton propre diagramme.</p>`, `<button class="btn primary" id="eOk">OK</button>`);
       $("#eOk").addEventListener("click", closeModal);
-      history.replaceState(null, "", location.pathname);
     }
   }
 
