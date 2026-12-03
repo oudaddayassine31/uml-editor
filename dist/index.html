@@ -263,9 +263,6 @@ textarea.inline { padding: 6px 8px; font-family: var(--font-ui); resize: none; l
 .callout.err { background: color-mix(in srgb, var(--err) 14%, transparent); }
 .cstatus { min-height: 1em; }
 .cstatus.ok { color: var(--ok) !important; } .cstatus.err { color: var(--err) !important; }
-.help summary { cursor: pointer; color: var(--accent); font-size: 12px; }
-.help ol { margin: 6px 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
-.help p { font-size: 11.5px !important; }
 .linkbtn { display: flex; width: 100%; justify-content: space-between; gap: 8px; border: 1px solid var(--line); background: var(--canvas); border-radius: 4px; padding: 6px 10px; margin-top: 4px; cursor: pointer; text-align: left; }
 .linkbtn:hover { border-color: var(--accent); }
 .linkbtn small { color: var(--muted); }
@@ -273,6 +270,11 @@ textarea.inline { padding: 6px 8px; font-family: var(--font-ui); resize: none; l
 .plist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .pchip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px 2px 2px; font-size: 12px; }
 .pchip small { color: var(--muted); }
+.setup { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.setup[open] { display: grid; gap: 8px; }
+.setup summary { cursor: pointer; color: var(--accent); font-size: 12px; }
+.steps { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); display: grid; gap: 4px; }
+.steps a { color: var(--accent); }
 
 </style>
 </head>
@@ -3888,21 +3890,25 @@ const Core = (() => {
     return st;
   }
 
-  /* ---------------- collaboration: who did what, and shared spaces stored in a GitHub repository ----------------
-     A shared space is one file, espaces/<nom>.uml.json, on a branch of its own ("espaces", so saves never redeploy
-     the site). Each save is a commit signed with the member's name; GitHub's file sha makes concurrent saves safe:
-     the second one is refused, merges what the first one did (Core.mergeStates) and saves again.               */
+  /* ---------------- collaboration: who did what, and shared diagrams ----------------
+     Members need nothing: they open a link and type their first name.
+     Behind the link: one file, espaces/<nom>.uml.json, in a private GitHub repository set up once by whoever
+     manages the diagrams, and an access key limited to that repository, carried in the link's #fragment
+     (never sent to the site's server). Anyone with the link can edit, like "anyone with the link" elsewhere.
+     Each save is a commit "<prénom>: <what changed>"; GitHub's file sha makes concurrent saves safe: the second
+     one is refused, merges what the first one did (Core.mergeStates) and saves again.                          */
   const ME_KEY = "uml-agent-me", GH_KEY = "uml-agent-github", SPACES_KEY = "uml-agent-spaces", JOURNAL_KEY = "uml-agent-journal";
   const GH = "https://api.github.com";
+  const MIN_GAP = 15000; // saves are grouped: GitHub accepts about 500 per hour for one key, shared by the whole team
   const me = Object.assign({ uid: "", name: "" }, readStore(ME_KEY) || {});
   if (!me.uid) { me.uid = Math.random().toString(36).slice(2, 10); writeStore(ME_KEY, me); }
-  const ghConf = Object.assign({ token: "", repo: "", branch: "espaces", login: "" }, readStore(GH_KEY) || {});
-  const myName = () => me.name || ghConf.login || "Anonyme";
+  const ghConf = Object.assign({ token: "", repo: "" }, readStore(GH_KEY) || {}); // the manager's one-time setup
+  const myName = () => me.name || "Anonyme";
   let journal = [];
   let logged = null;            // the state the journal last described
-  const unpushed = new Set();   // journal entries not yet saved to GitHub
+  const unpushed = new Set();   // journal entries not saved yet
   const sync = { state: "off", msg: "", at: 0 };
-  let pushTimer = null, pollTimer = null, pushing = false, pullP = null;
+  let pushTimer = null, pollTimer = null, pushing = false, pullP = null, lastPush = 0, holdUntil = 0;
 
   /* ---------- journal ---------- */
   // called by afterChange: describes what changed since last time, in the name of whoever is at this keyboard
@@ -3968,17 +3974,19 @@ const Core = (() => {
   }
 
   /* ---------- GitHub API ---------- */
+  // messages are for the members: no GitHub words
   function ghError(status, data) {
     const m = (data && data.message) || "";
-    if (status === 0) return "GitHub injoignable: vérifie la connexion.";
-    if (status === 401) return "Jeton GitHub refusé (expiré ou mal copié).";
-    if (status === 403) return /rate limit/i.test(m) ? "Limite d'appels GitHub atteinte: réessaie dans quelques minutes." : "Ce jeton ne peut pas écrire dans ce dépôt.";
-    if (status === 404) return "Introuvable sur GitHub (dépôt, branche ou fichier), ou dépôt privé sans jeton.";
-    return `GitHub: erreur ${status}${m ? " (" + m + ")" : ""}`;
+    if (status === 0) return "Pas de connexion: tes modifications sont gardées et partiront dès le retour du réseau.";
+    if (status === 401) return "Ce lien ne fonctionne plus (clé expirée ou changée): demande un nouveau lien à la personne qui l'a créé.";
+    if (status === 429 || (status === 403 && /rate limit/i.test(m))) return "Beaucoup d'enregistrements d'un coup: on réessaie dans une minute, rien n'est perdu.";
+    if (status === 403) return "Ce lien ne permet pas d'enregistrer: demande le lien complet à la personne qui l'a créé.";
+    if (status === 404) return "Diagramme introuvable: le lien est peut-être incomplet.";
+    return `Enregistrement impossible pour l'instant (erreur ${status}${m ? ": " + m : ""}).`;
   }
-  async function gh(path, { method = "GET", body = null, etag = null } = {}) {
+  async function gh(path, { method = "GET", body = null, etag = null, token = (space && space.key) || ghConf.token } = {}) {
     const headers = { Accept: "application/vnd.github+json" };
-    if (ghConf.token) headers.Authorization = "Bearer " + ghConf.token;
+    if (token) headers.Authorization = "Bearer " + token;
     if (etag) headers["If-None-Match"] = etag;
     if (body) headers["Content-Type"] = "application/json";
     let r;
@@ -3987,7 +3995,11 @@ const Core = (() => {
     if (r.status === 304) return { status: 304 };
     let data = null;
     try { data = await r.json(); } catch (e) { /* empty body */ }
-    if (!r.ok) { const err = new Error(ghError(r.status, data)); err.status = r.status; throw err; }
+    if (!r.ok) {
+      const err = new Error(ghError(r.status, data)); err.status = r.status;
+      err.rate = r.status === 429 || (r.status === 403 && /rate limit/i.test((data && data.message) || ""));
+      throw err;
+    }
     return { status: r.status, data, etag: r.headers.get("ETag") };
   }
   function b64encode(str) {
@@ -4003,48 +4015,43 @@ const Core = (() => {
     return new TextDecoder().decode(bytes);
   }
   const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
-  const contentsUrl = (sp) => `/repos/${sp.repo}/contents/${encPath(sp.path)}?ref=${encodeURIComponent(sp.branch)}`;
-  async function readRemote(sp, etag) {
-    const r = await gh(contentsUrl(sp), { etag });
+  const contentsUrl = (sp) => `/repos/${sp.repo}/contents/${encPath(sp.path)}${sp.branch ? "?ref=" + encodeURIComponent(sp.branch) : ""}`;
+  async function readRemote(sp, etag, token) {
+    const r = await gh(contentsUrl(sp), { etag, token });
     if (r.status === 304) return null;
     // files over 1 MB come without content: read the blob instead
-    const text = r.data.content ? b64decode(r.data.content) : b64decode((await gh(`/repos/${sp.repo}/git/blobs/${r.data.sha}`)).data.content);
+    const text = r.data.content ? b64decode(r.data.content) : b64decode((await gh(`/repos/${sp.repo}/git/blobs/${r.data.sha}`, { token })).data.content);
     let data;
-    try { data = JSON.parse(text); } catch (e) { throw new Error(`${sp.path} n'est pas un JSON lisible.`); }
+    try { data = JSON.parse(text); } catch (e) { throw new Error("Ce diagramme partagé est illisible."); }
     return { sha: r.data.sha, etag: r.etag, doc: Core.readSpaceDoc(data) };
   }
-  async function writeRemote(sp, doc, message) {
-    const body = { message, content: b64encode(JSON.stringify(doc, null, 1)), branch: sp.branch };
+  async function writeRemote(sp, doc, message, token) {
+    const body = { message, content: b64encode(JSON.stringify(doc, null, 1)) };
+    if (sp.branch) body.branch = sp.branch;
     if (sp.sha) body.sha = sp.sha;
-    const r = await gh(`/repos/${sp.repo}/contents/${encPath(sp.path)}`, { method: "PUT", body });
+    const r = await gh(`/repos/${sp.repo}/contents/${encPath(sp.path)}`, { method: "PUT", body, token });
     return r.data.content.sha;
   }
-  async function exists(sp) { try { await gh(contentsUrl(sp)); return true; } catch (e) { if (e.status === 404) return false; throw e; } }
-  async function ensureBranch(repo, branch) {
-    try { await gh(`/repos/${repo}/branches/${encodeURIComponent(branch)}`); return; } catch (e) { if (e.status !== 404) throw e; }
-    const r = await gh(`/repos/${repo}`);
-    const head = await gh(`/repos/${repo}/git/ref/heads/${encodeURIComponent(r.data.default_branch)}`);
-    await gh(`/repos/${repo}/git/refs`, { method: "POST", body: { ref: `refs/heads/${branch}`, sha: head.data.object.sha } });
-  }
-  async function listSpaces(repo, branch) {
+  async function exists(sp, token) { try { await gh(contentsUrl(sp), { token }); return true; } catch (e) { if (e.status === 404) return false; throw e; } }
+  async function listSpaces(repo, token) {
     try {
-      const r = await gh(`/repos/${repo}/contents/espaces?ref=${encodeURIComponent(branch)}`);
-      return (Array.isArray(r.data) ? r.data : []).filter((f) => f.type === "file" && /\.uml\.json$/.test(f.name)).map((f) => ({ repo, branch, path: f.path, name: f.name.replace(/\.uml\.json$/, "") }));
+      const r = await gh(`/repos/${repo}/contents/espaces`, { token });
+      return (Array.isArray(r.data) ? r.data : []).filter((f) => f.type === "file" && /\.uml\.json$/.test(f.name)).map((f) => ({ repo, branch: "", path: f.path, name: f.name.replace(/\.uml\.json$/, "") }));
     } catch (e) { if (e.status === 404) return []; throw e; }
   }
-  // guess the repository from the GitHub Pages address: <owner>.github.io/<repo>/
-  function guessRepo() {
-    if (ghConf.repo) return ghConf.repo;
+  // on GitHub Pages (<owner>.github.io/<site>/) the site's own repository must not hold the diagrams
+  function siteRepo() {
     const h = location.hostname.match(/^([\w-]+)\.github\.io$/i), seg = location.pathname.split("/").filter(Boolean)[0];
-    return h && seg && !/\.html?$/.test(seg) ? `${h[1]}/${seg}` : "";
+    return h ? { owner: h[1], repo: seg && !/\.html?$/.test(seg) ? `${h[1]}/${seg}` : `${h[1]}/${h[1]}.github.io` } : null;
   }
+  const suggestedRepo = () => ghConf.repo || (siteRepo() ? `${siteRepo().owner}/uml-espaces` : "");
   const validRepo = (r) => /^[\w.-]+\/[\w.-]+$/.test(r);
 
   /* ---------- sync ---------- */
-  const spaceKey = (sp) => `${STORE_KEY}@${sp.repo}/${sp.branch}/${sp.path}`;
+  const spaceKey = (sp) => `${STORE_KEY}@${sp.repo}/${sp.branch || ""}/${sp.path}`;
   const busy = () => drag || !$("#inlineEd").hidden || !$("#inlineTa").hidden;
   const pendingChanges = () => !!space && (snapshot() !== space.base || unpushed.size > 0);
-  function saveSpaceCache() { if (space) writeStore(spaceKey(space), { state: S, base: space.base, sha: space.sha, journal, unpushed: [...unpushed] }); }
+  function saveSpaceCache() { if (space) writeStore(spaceKey(space), { state: S, base: space.base, sha: space.sha, journal, unpushed: [...unpushed], key: space.key }); }
   function setSync(state, msg = "") { sync.state = state; sync.msg = msg; if (state === "ok") sync.at = Date.now(); renderCollabBtn(); renderSyncBox(); }
 
   function applyRemote(remote) {
@@ -4076,14 +4083,16 @@ const Core = (() => {
       if (!space) return;
       if (remote && remote.sha !== space.sha) applyRemote(remote);
       else if (remote) space.etag = remote.etag;
-      if (sync.state !== "sending") setSync(space.readOnly ? "ro" : pendingChanges() ? "dirty" : "ok");
+      if (sync.state !== "sending" && sync.state !== "wait") setSync(space.readOnly ? "ro" : pendingChanges() ? "dirty" : "ok");
     } catch (e) { setSync("err", e.message); }
   }
-  function schedulePush(delay = 2500) {
+  // a few seconds after the last edit, and at most every MIN_GAP; `now` skips the wait (leaving the page)
+  function schedulePush(delay = 3000, { now = false } = {}) {
     if (!space || space.readOnly) return;
     clearTimeout(pushTimer);
-    if (sync.state !== "sending") setSync("dirty");
-    pushTimer = setTimeout(push, delay);
+    if (sync.state !== "sending" && sync.state !== "wait") setSync("dirty");
+    const wait = now ? 0 : Math.max(delay, lastPush + MIN_GAP - Date.now(), holdUntil - Date.now());
+    pushTimer = setTimeout(push, wait);
   }
   function commitMessage(entries) {
     const mine = entries.filter((e) => e.uid === me.uid);
@@ -4098,6 +4107,7 @@ const Core = (() => {
     pushing = true; setSync("sending");
     const sp = space, snap = snapshot(), ids = [...unpushed];
     try {
+      lastPush = Date.now();
       const sha = await writeRemote(sp, Core.spaceDoc(JSON.parse(snap), journal), commitMessage(journal.filter((e) => unpushed.has(e.id))));
       if (space !== sp) return;
       sp.sha = sha; sp.base = snap; sp.etag = null;
@@ -4112,6 +4122,7 @@ const Core = (() => {
         await pull({ force: true });
         return push(attempt + 1);
       }
+      if (e.rate) { holdUntil = Date.now() + 60000; setSync("wait", e.message); schedulePush(60000); return; }
       setSync("err", e.message);
       if (e.status === 0 || e.status >= 500 || e.status === 409) schedulePush(15000);
     } finally { pushing = false; }
@@ -4120,35 +4131,34 @@ const Core = (() => {
   function loop() {
     clearTimeout(pollTimer);
     if (!space) return;
-    const delay = !ghConf.token ? 75000 : document.hidden ? 60000 : 8000;
+    const delay = !space.key ? 75000 : document.hidden ? 60000 : 8000;
     pollTimer = setTimeout(async () => { await pull(); loop(); }, delay);
   }
   document.addEventListener("visibilitychange", () => {
     if (!space) return;
-    if (document.hidden) { if (pendingChanges()) push(); }
+    if (document.hidden) { if (pendingChanges()) schedulePush(0, { now: true }); }
     else { pull(); loop(); }
   });
   window.addEventListener("beforeunload", (e) => { if (space && !space.readOnly && pendingChanges()) { push(); e.preventDefault(); e.returnValue = ""; } });
 
   function rememberSpace(sp, name) {
-    const list = (readStore(SPACES_KEY) || []).filter((x) => !(x.repo === sp.repo && x.path === sp.path && x.branch === sp.branch));
-    list.unshift({ repo: sp.repo, branch: sp.branch, path: sp.path, name, t: Date.now() });
+    const list = (readStore(SPACES_KEY) || []).filter((x) => !(x.repo === sp.repo && x.path === sp.path));
+    list.unshift({ repo: sp.repo, branch: sp.branch || "", path: sp.path, key: sp.key || "", name, t: Date.now() });
     writeStore(SPACES_KEY, list.slice(0, 12));
   }
-  const spaceUrl = (sp) => `${location.origin === "null" ? "" : location.origin}${location.pathname}?gh=${encodeURIComponent(sp.repo)}&f=${encodeURIComponent(sp.path)}${sp.branch !== "espaces" ? "&b=" + encodeURIComponent(sp.branch) : ""}`;
+  const spaceUrl = (sp) => `${location.origin === "null" ? "file://" : location.origin}${location.pathname}?gh=${encodeURIComponent(sp.repo)}&f=${encodeURIComponent(sp.path)}${sp.branch ? "&b=" + encodeURIComponent(sp.branch) : ""}${sp.key ? "#cle=" + encodeURIComponent(sp.key) : ""}`;
 
   async function openSpace(sp) {
     setSync("loading");
-    const remote = await readRemote(sp);
-    let readOnly = !ghConf.token;
-    if (!readOnly) { try { const r = await gh(`/repos/${sp.repo}`); readOnly = !(r.data.permissions && r.data.permissions.push); } catch (e) { readOnly = true; } }
+    const remote = await readRemote(sp, null, sp.key || ghConf.token);
     clearTimeout(pushTimer); clearTimeout(pollTimer);
     const cache = readStore(spaceKey(sp));
-    space = { repo: sp.repo, branch: sp.branch, path: sp.path, sha: null, base: null, etag: null, readOnly };
+    const key = sp.key || (cache && cache.key) || (ghConf.repo === sp.repo ? ghConf.token : "");
+    space = { repo: sp.repo, branch: sp.branch || "", path: sp.path, key, sha: null, base: null, etag: null, readOnly: !key };
     unpushed.clear();
     journal = cache && Array.isArray(cache.journal) ? cache.journal : [];
     // edits made last time and never saved (offline, tab closed): merge them in
-    if (cache && cache.state && cache.base && JSON.stringify(cache.state) !== cache.base && !readOnly) {
+    if (cache && cache.state && cache.base && JSON.stringify(cache.state) !== cache.base && key) {
       try { S = prepare(cache.state); space.base = cache.base; (cache.unpushed || []).forEach((id) => unpushed.add(id)); } catch (e) { space.base = null; }
     }
     undoStack = []; redoStack = [];
@@ -4158,24 +4168,23 @@ const Core = (() => {
     render(); fit();
     history.replaceState(null, "", spaceUrl(space));
     rememberSpace(space, S.model.name);
-    setSync(readOnly ? "ro" : pendingChanges() ? "dirty" : "ok");
+    setSync(space.readOnly ? "ro" : pendingChanges() ? "dirty" : "ok");
     loop();
     renderActivity();
   }
-  async function createSpace(repo) {
-    const branch = ghConf.branch || "espaces";
-    await ensureBranch(repo, branch);
+  async function createSpace() {
+    const { repo, token } = ghConf;
     const slug = String(S.model.name || "projet").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "projet";
-    const sp = { repo, branch, path: `espaces/${slug}.uml.json`, sha: null };
-    for (let i = 2; await exists(sp); i++) sp.path = `espaces/${slug}-${i}.uml.json`;
-    const e = logEvent(`a créé l'espace partagé « ${S.model.name} »`);
-    await writeRemote(sp, Core.spaceDoc(S, journal), `${myName()}: ${e.text}`);
+    const sp = { repo, branch: "", path: `espaces/${slug}.uml.json`, sha: null, key: token };
+    for (let i = 2; await exists(sp, token); i++) sp.path = `espaces/${slug}-${i}.uml.json`;
+    const e = logEvent(`a partagé le diagramme « ${S.model.name} »`);
+    await writeRemote(sp, Core.spaceDoc(S, journal), `${myName()}: ${e.text}`, token);
     writeStore(JOURNAL_KEY, journal);
     await openSpace(sp);
   }
   async function leaveSpace() {
     if (!space) return;
-    if (pendingChanges() && !space.readOnly) await push();
+    if (pendingChanges() && !space.readOnly) { clearTimeout(pushTimer); await push(); }
     clearTimeout(pushTimer); clearTimeout(pollTimer);
     space = null; unpushed.clear();
     history.replaceState(null, "", location.pathname);
@@ -4188,8 +4197,8 @@ const Core = (() => {
   }
 
   /* ---------- header button ---------- */
-  const SYNC_TEXT = { loading: "Chargement…", ok: "Synchronisé", dirty: "Modifs en attente", sending: "Envoi…", err: "Erreur de synchro", ro: "Lecture seule" };
-  const SYNC_DOT = { loading: "info", ok: "ok", dirty: "info", sending: "info", err: "err", ro: "warn" };
+  const SYNC_TEXT = { loading: "Chargement…", ok: "Enregistré", dirty: "Modifs en attente", sending: "Enregistrement…", wait: "En attente", err: "Pas enregistré", ro: "Lecture seule" };
+  const SYNC_DOT = { loading: "info", ok: "ok", dirty: "info", sending: "info", wait: "warn", err: "err", ro: "warn" };
   function renderCollabBtn() {
     const b = $("#btnCollab");
     if (!space) { b.innerHTML = "Partager"; b.title = "Travailler à plusieurs sur ce diagramme"; return; }
@@ -4203,17 +4212,16 @@ const Core = (() => {
   function renderSyncBox() {
     const box = $("#syncBox"); if (!box) return;
     if (!space) { box.innerHTML = `<p>Historique de ce diagramme sur ce navigateur.</p><button class="btn small" id="actShare">Travailler à plusieurs…</button>`; return; }
-    const st = sync.state === "ok" && sync.at ? `Synchronisé ${ago(sync.at)}` : SYNC_TEXT[sync.state] || "";
-    box.innerHTML = `<p class="syncline"><span class="dot ${SYNC_DOT[sync.state] || "info"}"></span><span>${esc(st)}${sync.msg ? ` · ${esc(sync.msg)}` : ""}</span></p>
-      <p class="mono small"><a href="https://github.com/${esc(space.repo)}/commits/${encodeURIComponent(space.branch)}/${esc(encPath(space.path))}" target="_blank" rel="noopener">${esc(space.repo)} · ${esc(space.path.replace(/^espaces\//, ""))}</a></p>`;
+    const st = sync.state === "ok" && sync.at ? `Enregistré ${ago(sync.at)}` : SYNC_TEXT[sync.state] || "";
+    box.innerHTML = `<p><b>${esc(S.model.name)}</b> · diagramme partagé</p><p class="syncline"><span class="dot ${SYNC_DOT[sync.state] || "info"}"></span><span>${esc(st)}${sync.msg ? ` · ${esc(sync.msg)}` : ""}</span></p>`;
   }
   function renderActivity() {
     renderCollabBtn(); renderSyncBox();
     const pane = $("#pane-activity"); if (!pane || pane.hidden) return;
     const ps = people();
-    $("#people").innerHTML = ps.length > 1 || space ? ps.map((p) => `<button class="person${actWho === p.uid ? " on" : ""}" data-uid="${esc(p.uid)}" title="Filtrer sur ${esc(p.name)}">${avatar(p.name, p.uid)}<span><b>${esc(who(p))}</b><small>${Date.now() - p.t < 5 * 60000 ? '<span class="dot ok"></span> actif' : esc(ago(p.t))} · ${p.n} modif.</small></span></button>`).join("") : "";
+    $("#people").innerHTML = ps.length > 1 || space ? ps.map((p) => `<button class="person${actWho === p.uid ? " on" : ""}" data-uid="${esc(p.uid)}" title="Voir seulement ${esc(p.name)}">${avatar(p.name, p.uid)}<span><b>${esc(who(p))}</b><small>${Date.now() - p.t < 5 * 60000 ? '<span class="dot ok"></span> actif' : esc(ago(p.t))} · ${p.n} modif.</small></span></button>`).join("") : "";
     const list = journal.filter((e) => (!actWho || e.uid === actWho) && (actLayout || e.kind !== "layout")).slice(-200).reverse();
-    $("#journal").innerHTML = list.length ? list.map((e) => `<li data-ref="${esc((e.refs || [])[0] || "")}"${(e.refs || []).length ? ' class="go" title="Afficher sur le diagramme"' : ""}>${avatar(e.name, e.uid)}<div><p><b>${esc(who(e))}</b> ${esc(e.text)}</p><small>${esc(ago(e.t))}${space && unpushed.has(e.id) ? " · pas encore envoyé" : ""}</small></div></li>`).join("")
+    $("#journal").innerHTML = list.length ? list.map((e) => `<li data-ref="${esc((e.refs || [])[0] || "")}"${(e.refs || []).length ? ' class="go" title="Afficher sur le diagramme"' : ""}>${avatar(e.name, e.uid)}<div><p><b>${esc(who(e))}</b> ${esc(e.text)}</p><small>${esc(ago(e.t))}${space && unpushed.has(e.id) ? " · pas encore enregistré" : ""}</small></div></li>`).join("")
       : `<li class="empty">Rien pour l'instant. Chaque modification apparaîtra ici avec son auteur et l'heure.</li>`;
   }
   $("#left").addEventListener("click", (ev) => {
@@ -4230,82 +4238,101 @@ const Core = (() => {
   $("#actLayout").addEventListener("change", (e) => { actLayout = e.target.checked; renderActivity(); });
   setInterval(() => { if (!document.hidden) renderActivity(); }, 30000);
 
-  /* ---------- the "Partager" dialog ---------- */
-  const TOKEN_HELP = `<details class="help"><summary>Comment obtenir un jeton GitHub (1 minute)</summary>
-    <ol><li>Ouvre <a href="https://github.com/settings/tokens/new?scopes=repo&amp;description=UML%20Editor" target="_blank" rel="noopener">ce lien</a> (case <b>repo</b> déjà cochée), choisis une durée, clique <b>Generate token</b>.</li>
-    <li>Copie le jeton (ghp_…) et colle-le ci-dessus.</li></ol>
-    <p>Chaque membre utilise son propre jeton: le propriétaire du dépôt ajoute les autres dans <b>Settings → Collaborators</b>. Le jeton reste dans ce navigateur et n'est envoyé qu'à GitHub.</p></details>`;
-  function openCollab({ pending = null, error = "" } = {}) {
-    if (space && !pending) return openSpacePanel();
-    const recentList = (readStore(SPACES_KEY) || []).slice(0, 5);
+  /* ---------- dialogs ---------- */
+  // members: one question, their first name
+  function askName({ title = "Bienvenue !", then = null } = {}) {
+    openModal(title, `
+      <p>Tu travailles sur <b>${esc(S.model.name)}</b> avec ton équipe. Tes modifications sont enregistrées toutes seules et chacun voit celles des autres.</p>
+      <label class="fld">Ton prénom <input id="wName" value="${esc(me.name)}" placeholder="Ex. Camille" autocomplete="given-name"></label>
+      <p class="small">Il apparaît sur tes notes et dans l'historique.</p>`,
+      `<button class="btn primary" id="wGo">C'est parti</button>`);
+    const go = () => { const v = $("#wName").value.trim(); if (!v) { $("#wName").focus(); return; } me.name = v; writeStore(ME_KEY, me); closeModal(); renderActivity(); if (then) then(); };
+    $("#wGo").addEventListener("click", go);
+    $("#wName").addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+    $("#wName").focus();
+  }
+  const SETUP_HELP = `<ol class="steps">
+      <li>Crée un dépôt GitHub <b>privé</b> et vide, par exemple <span class="mono">uml-espaces</span>: <a href="https://github.com/new?name=uml-espaces&amp;visibility=private" target="_blank" rel="noopener">créer le dépôt</a>.</li>
+      <li>Crée une clé limitée à ce dépôt: <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">nouvelle clé</a>.
+        Durée: la plus longue · <i>Repository access</i>: <i>Only select repositories</i> → ce dépôt · <i>Permissions</i>: <b>Contents → Read and write</b> · <i>Generate token</i>.</li>
+      <li>Colle le nom du dépôt et la clé ci-dessous.</li></ol>
+    <p class="small">La clé voyage dans les liens que tu partages: toute personne qui a un lien peut modifier les diagrammes de ce dépôt, et rien d'autre.</p>`;
+  // whoever manages the diagrams: a one-time setup, then "create a link"
+  function openCollab() {
+    if (space) return openSpacePanel();
+    const recentList = (readStore(SPACES_KEY) || []).filter((x) => x.key).slice(0, 5);
+    const configured = !!(ghConf.repo && ghConf.token);
     openModal("Travailler à plusieurs", `
-      ${pending ? `<p class="callout">Tu as ouvert le lien d'un espace partagé: <b class="mono">${esc(pending.repo)} · ${esc(pending.path.replace(/^espaces\//, ""))}</b>.</p>` : `<p>Le diagramme est enregistré dans un dépôt GitHub. Chacun travaille dans son navigateur, voit les changements des autres en quelques secondes, et chaque modification est signée de son nom et datée.</p>`}
-      ${error ? `<p class="callout err">${esc(error)}</p>` : ""}
-      <label class="fld">Ton nom <input id="cName" value="${esc(me.name)}" placeholder="Ex. Yassine" autocomplete="name"></label>
-      <label class="fld">Dépôt GitHub <input id="cRepo" class="mono" value="${esc(pending ? pending.repo : guessRepo())}" placeholder="propriétaire/dépôt" spellcheck="false"></label>
-      <label class="fld">Jeton GitHub <input id="cToken" type="password" class="mono" value="${esc(ghConf.token)}" placeholder="ghp_…" spellcheck="false" autocomplete="off"></label>
-      ${TOKEN_HELP}
-      <p id="cStatus" class="cstatus" aria-live="polite"></p>
-      <div id="cSpaces"></div>
-      ${recentList.length && !pending ? `<div class="recent"><h4>Ouverts récemment</h4>${recentList.map((x, i) => `<button class="linkbtn" data-recent="${i}">${esc(x.name || x.path)} <small class="mono">${esc(x.repo)}</small></button>`).join("")}</div>` : ""}`,
-      pending ? `<button class="btn" id="cRO">Ouvrir en lecture seule</button><button class="btn primary" id="cJoin">Rejoindre</button>`
-        : `<button class="btn" id="cCheck">Voir les espaces du dépôt</button><button class="btn primary" id="cCreate">Partager ce diagramme</button>`);
+      <p>Crée un lien et envoie-le: ceux qui l'ouvrent travaillent sur ce diagramme avec toi, sans compte ni installation. Chacun voit qui a fait quoi, et quand.</p>
+      <label class="fld">Ton prénom <input id="cName" value="${esc(me.name)}" placeholder="Ex. Camille" autocomplete="given-name"></label>
+      ${recentList.length ? `<div class="recent"><h4>Diagrammes partagés ouverts récemment</h4>${recentList.map((x, i) => `<button class="linkbtn" data-recent="${i}">${esc(x.name || x.path)}<small>${esc(ago(x.t))}</small></button>`).join("")}</div>` : ""}
+      <details class="setup"${configured ? "" : " open"}><summary>Configuration (une seule fois, par la personne qui gère les diagrammes)</summary>
+        ${SETUP_HELP}
+        <label class="fld">Dépôt <input id="cRepo" class="mono" value="${esc(suggestedRepo())}" placeholder="ton-compte/uml-espaces" spellcheck="false"></label>
+        <label class="fld">Clé <input id="cToken" type="password" class="mono" value="${esc(ghConf.token)}" placeholder="github_pat_…" spellcheck="false" autocomplete="off"></label>
+        <div class="btnrow"><button class="btn small" id="cList">Voir les diagrammes déjà partagés</button></div>
+        <div id="cSpaces"></div>
+      </details>
+      <p id="cStatus" class="cstatus" aria-live="polite"></p>`,
+      `<button class="btn" id="cCancel">Annuler</button><button class="btn primary" id="cCreate">Créer le lien de partage</button>`);
     const status = (t, cls = "") => { const s = $("#cStatus"); s.className = "cstatus " + cls; s.textContent = t; };
-    // saves name, repo and token, and checks them against GitHub
-    async function connect({ needWrite = true } = {}) {
-      const name = $("#cName").value.trim(), repo = $("#cRepo").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$|\/$/g, ""), token = $("#cToken").value.trim();
-      if (!name) { status("Indique ton nom: il apparaît sur tes notes et dans l'historique.", "err"); $("#cName").focus(); return null; }
-      if (!validRepo(repo)) { status("Dépôt attendu sous la forme propriétaire/dépôt.", "err"); $("#cRepo").focus(); return null; }
-      if (needWrite && !token) { status("Il faut un jeton GitHub pour enregistrer (voir l'aide ci-dessous).", "err"); $("#cToken").focus(); return null; }
-      me.name = name; writeStore(ME_KEY, me);
-      Object.assign(ghConf, { repo, token }); writeStore(GH_KEY, ghConf);
-      if (!token) return { repo };
-      status("Vérification auprès de GitHub…");
+    const needName = () => { const v = $("#cName").value.trim(); if (!v) { status("Indique ton prénom: il apparaît sur tes notes et dans l'historique.", "err"); $("#cName").focus(); return false; } me.name = v; writeStore(ME_KEY, me); return true; };
+    // checks the one-time setup, with the safety rules: a limited key, a repository of its own
+    async function checkSetup() {
+      const repo = $("#cRepo").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$|\/$/g, ""), token = $("#cToken").value.trim();
+      const open = () => ($(".setup").open = true);
+      if (!validRepo(repo)) { open(); status("Indique le dépôt sous la forme ton-compte/uml-espaces (étape 1).", "err"); $("#cRepo").focus(); return false; }
+      const site = siteRepo();
+      if (site && site.repo.toLowerCase() === repo.toLowerCase()) { open(); status("Choisis un dépôt à part, pas celui du site: ceux qui ont un lien pourraient modifier le site.", "err"); return false; }
+      if (!token) { open(); status("Colle la clé (étape 2).", "err"); $("#cToken").focus(); return false; }
+      if (!/^github_pat_/.test(token)) { open(); status("Cette clé ouvre tous tes dépôts: crée une clé limitée à un seul dépôt (elle commence par github_pat_), voir l'étape 2.", "err"); return false; }
+      status("Vérification…");
       try {
-        const u = await gh("/user"); ghConf.login = u.data.login; writeStore(GH_KEY, ghConf);
-        const r = await gh(`/repos/${repo}`);
-        if (needWrite && !(r.data.permissions && r.data.permissions.push)) { status(`Connecté en tant que ${u.data.login}, mais sans droit d'écriture sur ${repo}: demande au propriétaire de t'ajouter dans Settings → Collaborators.`, "err"); return null; }
-        status(`Connecté en tant que ${u.data.login} · accès en écriture à ${repo}.`, "ok");
-        return { repo };
-      } catch (e) { status(e.message, "err"); return null; }
-    }
-    async function showSpaces(repo) {
-      const list = await listSpaces(repo, ghConf.branch || "espaces");
-      $("#cSpaces").innerHTML = list.length ? `<h4>Espaces dans ${esc(repo)}</h4>${list.map((x, i) => `<button class="linkbtn" data-space="${i}">${esc(x.name)}</button>`).join("")}` : `<p class="small">Aucun espace dans ce dépôt pour l'instant.</p>`;
-      $("#cSpaces").onclick = (ev) => { const b = ev.target.closest("[data-space]"); if (b) go(() => openSpace(list[+b.dataset.space])); };
+        const r = await gh(`/repos/${repo}`, { token });
+        Object.assign(ghConf, { repo, token }); writeStore(GH_KEY, ghConf);
+        status(r.data.private ? "Configuration OK." : "Configuration OK. Attention: ce dépôt est public, tout le monde peut lire les diagrammes.", "ok");
+        return true;
+      } catch (e) {
+        open();
+        status(e.status === 401 ? "Clé refusée par GitHub: vérifie que tu l'as copiée en entier." : e.status === 404 ? "Dépôt introuvable avec cette clé: vérifie son nom et que la clé y a accès (étape 2)." : e.message, "err");
+        return false;
+      }
     }
     async function go(fn) {
       $$("#mFoot button, #mBody button").forEach((b) => (b.disabled = true));
-      try { await fn(); closeModal(); toast("Espace partagé ouvert: tes modifications sont enregistrées sur GitHub."); }
-      catch (e) { status(e.message, "err"); setSync(space ? sync.state : "off"); }
-      finally { $$("#mFoot button, #mBody button").forEach((b) => (b.disabled = false)); }
+      try { await fn(); closeModal(); openSpacePanel(); }
+      catch (e) {
+        status(e.status === 403 ? "La clé ne permet pas d'écrire: dans ses permissions, mets Contents sur « Read and write »." : e.message, "err");
+        setSync(space ? sync.state : "off");
+      } finally { $$("#mFoot button, #mBody button").forEach((b) => (b.disabled = false)); }
     }
-    if (pending) {
-      $("#cJoin").addEventListener("click", async () => { if (await connect()) go(() => openSpace(pending)); });
-      $("#cRO").addEventListener("click", async () => { if (await connect({ needWrite: false })) go(() => openSpace(pending)); });
-    } else {
-      $("#cCheck").addEventListener("click", async () => { const c = await connect({ needWrite: false }); if (c) { try { await showSpaces(c.repo); } catch (e) { status(e.message, "err"); } } });
-      $("#cCreate").addEventListener("click", async () => { const c = await connect(); if (c) go(() => createSpace(c.repo)); });
-      $$("[data-recent]").forEach((b) => b.addEventListener("click", async () => { const x = recentList[+b.dataset.recent]; $("#cRepo").value = x.repo; if (await connect({ needWrite: false })) go(() => openSpace(x)); }));
-    }
-    setTimeout(() => (me.name ? $("#cToken") : $("#cName")).focus(), 30);
+    $("#cCancel").addEventListener("click", closeModal);
+    $("#cCreate").addEventListener("click", async () => { if (needName() && (await checkSetup())) go(createSpace); });
+    $("#cList").addEventListener("click", async () => {
+      if (!(await checkSetup())) return;
+      try {
+        const list = await listSpaces(ghConf.repo, ghConf.token);
+        $("#cSpaces").innerHTML = list.length ? list.map((x, i) => `<button class="linkbtn" data-space="${i}">${esc(x.name)}<small>ouvrir</small></button>`).join("") : `<p class="small">Aucun diagramme partagé pour l'instant.</p>`;
+        $("#cSpaces").onclick = (ev) => { const b = ev.target.closest("[data-space]"); if (b && needName()) go(() => openSpace({ ...list[+b.dataset.space], key: ghConf.token })); };
+      } catch (e) { status(e.message, "err"); }
+    });
+    $$("[data-recent]").forEach((b) => b.addEventListener("click", () => { if (needName()) go(() => openSpace(recentList[+b.dataset.recent])); }));
+    (me.name ? $("#cCreate") : $("#cName")).focus();
   }
   function openSpacePanel() {
     const url = spaceUrl(space), ps = people();
-    openModal("Espace partagé", `
-      <label class="fld">Lien à envoyer aux membres <span class="row2"><input id="sUrl" class="mono" readonly value="${esc(url)}"><button class="btn" id="sCopy">Copier</button></span></label>
-      <p class="small">Ils doivent être collaborateurs du dépôt <b class="mono">${esc(space.repo)}</b> (Settings → Collaborators) et coller leur propre jeton GitHub. Sans jeton, un dépôt public s'ouvre en lecture seule.</p>
+    openModal("Diagramme partagé", `
+      ${space.readOnly ? `<p class="callout">Lecture seule: ce lien est incomplet. Demande le lien complet à la personne qui l'a créé pour pouvoir modifier.</p>` : `
+      <label class="fld">Envoie ce lien à ton équipe <span class="row2"><input id="sUrl" class="mono" readonly value="${esc(url)}"><button class="btn primary" id="sCopy">Copier le lien</button></span></label>
+      <p class="small">Ils l'ouvrent, tapent leur prénom, et c'est tout. Toute personne qui a ce lien peut modifier le diagramme.</p>`}
       <p class="syncline"><span class="dot ${SYNC_DOT[sync.state] || "info"}"></span><span>${esc(SYNC_TEXT[sync.state] || "")}${sync.msg ? " · " + esc(sync.msg) : ""}</span></p>
-      ${space.readOnly ? `<p class="callout">Lecture seule: tu vois les changements des autres, mais les tiens restent sur ce navigateur. Ajoute un jeton avec droit d'écriture pour participer.</p>` : ""}
-      <label class="fld">Ton nom <input id="sName" value="${esc(me.name)}" placeholder="Ex. Yassine"></label>
-      ${ps.length ? `<div><h4>Membres</h4><div class="plist">${ps.map((p) => `<span class="pchip">${avatar(p.name, p.uid)}${esc(who(p))} <small>${esc(ago(p.t))}</small></span>`).join("")}</div></div>` : ""}
-      <p class="small"><a href="https://github.com/${esc(space.repo)}/commits/${encodeURIComponent(space.branch)}/${esc(encPath(space.path))}" target="_blank" rel="noopener">Historique complet sur GitHub (un commit par enregistrement) ↗</a></p>`,
-      `${space.readOnly ? `<button class="btn" id="sToken">Ajouter un jeton…</button>` : ""}<button class="btn danger" id="sLeave">Quitter l'espace</button><button class="btn primary" id="sOk">Fermer</button>`);
-    $("#sCopy").addEventListener("click", (e) => copyText(url, e.target, $("#sUrl")));
-    $("#sName").addEventListener("change", (e) => { me.name = e.target.value.trim(); writeStore(ME_KEY, me); renderActivity(); });
+      <label class="fld">Ton prénom <input id="sName" value="${esc(me.name)}" placeholder="Ex. Camille"></label>
+      ${ps.length ? `<div><h4>Qui a participé</h4><div class="plist">${ps.map((p) => `<span class="pchip">${avatar(p.name, p.uid)}${esc(who(p))} <small>${esc(ago(p.t))}</small></span>`).join("")}</div></div>` : ""}`,
+      `<button class="btn danger" id="sLeave">Revenir à mon diagramme</button><button class="btn" id="sOk">Fermer</button>`);
+    if (!space.readOnly) $("#sCopy").addEventListener("click", (e) => copyText(url, e.target, $("#sUrl")));
+    $("#sName").addEventListener("change", (e) => { const v = e.target.value.trim(); if (v) { me.name = v; writeStore(ME_KEY, me); renderActivity(); } });
     $("#sOk").addEventListener("click", closeModal);
-    $("#sLeave").addEventListener("click", async () => { closeModal(); await leaveSpace(); toast("Tu es revenu à ton diagramme local. L'espace reste sur GitHub."); });
-    if (space.readOnly) $("#sToken").addEventListener("click", () => { const sp = { repo: space.repo, branch: space.branch, path: space.path }; closeModal(); openCollab({ pending: sp }); });
+    $("#sLeave").addEventListener("click", async () => { closeModal(); await leaveSpace(); toast("Tu es revenu à ton diagramme. Le diagramme partagé reste accessible par son lien."); });
   }
   $("#btnCollab").addEventListener("click", () => openCollab());
 
@@ -4314,12 +4341,19 @@ const Core = (() => {
     logged = Core.clone(S);
     setSync("off");
     renderActivity();
-    const q = new URLSearchParams(location.search);
+    const q = new URLSearchParams(location.search), h = new URLSearchParams(location.hash.slice(1));
     const repo = q.get("gh"), path = q.get("f");
-    if (repo && path && validRepo(repo)) {
-      const sp = { repo, branch: q.get("b") || "espaces", path };
-      try { await openSpace(sp); if (!me.name || space.readOnly) openCollab(); }
-      catch (e) { setSync("off"); openCollab({ pending: sp, error: e.message }); }
+    if (!repo || !path || !validRepo(repo)) return;
+    const sp = { repo, branch: q.get("b") || "", path, key: h.get("cle") || "" };
+    try {
+      await openSpace(sp);
+      if (!me.name) askName();
+      else toast(`Bonjour ${me.name}: tu travailles sur « ${S.model.name} » avec ton équipe.`);
+    } catch (e) {
+      setSync("off");
+      openModal("Lien impossible à ouvrir", `<p class="callout err">${esc(e.message)}</p><p>Tu peux continuer sur ton propre diagramme.</p>`, `<button class="btn primary" id="eOk">OK</button>`);
+      $("#eOk").addEventListener("click", closeModal);
+      history.replaceState(null, "", location.pathname);
     }
   }
 
