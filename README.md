@@ -1,4 +1,12 @@
-# UML editor
+# UML Editor
 
-Éditeur de diagrammes de classes UML dans le navigateur. On importe un fichier PlantUML ou Mermaid (même imparfait),
-on le corrige à la main sur le canevas, on exporte. Aucune dépendance, aucun serveur: `dist/index.html` est toute l'application.
+A UML editor that favors pragmatic simplicity: build your class diagrams visually, right in the browser.
+
+- **Import** PlantUML, Mermaid or JSON
+- **Edit** directly on the canvas
+- **Export** to PNG, SVG, PlantUML, Mermaid or JSON
+- **Work as a group**: share a diagram and see who changed what, and when
+
+**Open it:** https://oudaddayassine31.github.io/uml-editor/
+
+Enjoy.

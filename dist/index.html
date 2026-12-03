@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>UML Agent CityGML</title>
+<title>UML Editor</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400;1,600&amp;display=swap" rel="stylesheet">
@@ -100,7 +100,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tabs { display: flex; border-bottom: 1px solid var(--line); flex: none; }
 .tabs button { flex: 1; height: 36px; border: 0; background: none; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; }
 .tabs button[aria-selected="true"] { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
-.beta { font-size: 10px; font-weight: 500; color: var(--warn); border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; margin-left: 4px; }
 .pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .search { padding: 10px 12px 8px; flex: none; }
 .search input { width: 100%; height: 28px; border: 1px solid var(--line); border-radius: 4px; background: var(--canvas); padding: 0 8px; }
@@ -134,30 +133,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .eye:hover { color: var(--accent); background: var(--canvas); }
 .treeempty { padding: 12px 8px; color: var(--muted); font-size: 12px; }
 
-/* agent */
-.phead { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 10px 12px 8px; border-bottom: 1px solid var(--line); }
-.tier select { height: 26px; border: 1px solid var(--line); border-radius: 4px; background: var(--canvas); padding: 0 6px; font-size: 12px; }
-.avail { margin: 0; font-size: 12px; color: var(--muted); }
-.avail.off { color: var(--warn); }
-#chat { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; min-height: 100px; }
-.msg { max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; }
-.msg.user { align-self: flex-end; background: var(--accent-weak); border-radius: 8px 8px 2px 8px; padding: 7px 10px; max-width: 92%; }
-.msg.agent { border-left: 2px solid var(--line); padding: 2px 0 2px 10px; }
-.msg.agent.pending { color: var(--muted); }
-.msg.agent.err { border-left-color: var(--err); color: var(--err); }
-.msg .mfoot2 { margin-top: 6px; white-space: normal; }
-.act { font: 11px/1.4 var(--font-mono); color: var(--muted); display: flex; gap: 6px; align-items: baseline; padding-left: 12px; overflow-wrap: anywhere; }
-#chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; }
-.chip { border: 1px solid var(--line); background: var(--canvas); border-radius: 12px; padding: 3px 9px; font-size: 12px; cursor: pointer; text-align: left; }
-.chip:hover { border-color: var(--accent); color: var(--accent); }
-#askForm { padding: 10px 12px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
-#ask { width: 100%; resize: vertical; min-height: 60px; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; background: var(--canvas); line-height: 1.4; }
-#askForm .row { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
-.kbd { margin-right: auto; font-size: 11px; color: var(--muted); }
-#ext { border-top: 1px solid var(--line); padding: 8px 12px 12px; font-size: 12px; }
-#ext summary { cursor: pointer; color: var(--muted); padding: 2px 0; }
-#ext p { margin: 6px 0 8px; color: var(--muted); }
-#ext textarea { width: 100%; margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: var(--canvas); font: 11px/1.4 var(--font-mono); resize: vertical; }
 
 /* stage */
 #stage { grid-area: stage; position: relative; min-width: 0; min-height: 0; background: var(--canvas); overflow: hidden; }
@@ -255,12 +230,56 @@ textarea.inline { padding: 6px 8px; font-family: var(--font-ui); resize: none; l
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
+/* collaboration: share button, activity tab, share dialog */
+.btn.collab { display: inline-flex; align-items: center; gap: 6px; }
+.avs { display: inline-flex; }
+.avs .av + .av { margin-left: -6px; }
+.av { --h: 210; width: 22px; height: 22px; border-radius: 50%; background: hsl(var(--h) 52% 42%); color: #fff; display: inline-grid; place-items: center;
+  font-size: 10px; font-weight: 600; letter-spacing: .02em; flex: none; box-shadow: 0 0 0 2px var(--panel); }
+.btn .av { width: 18px; height: 18px; font-size: 9px; }
+.phead2 { padding: 10px 12px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+.phead2 p { margin: 0; color: var(--muted); font-size: 12px; }
+.phead2 .btn { justify-self: start; }
+.syncline { display: flex; align-items: center; gap: 6px; }
+.phead2 a, .mbody a { color: var(--accent); }
+.small { font-size: 11.5px; }
+#people { display: grid; gap: 2px; padding: 6px; border-bottom: 1px solid var(--line); }
+#people:empty { display: none; }
+.person { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border: 0; background: none; border-radius: 4px; cursor: pointer; text-align: left; }
+.person:hover, .person.on { background: var(--accent-weak); }
+.person span { display: grid; line-height: 1.25; }
+.person small { color: var(--muted); font-size: 11px; display: inline-flex; align-items: center; gap: 4px; }
+.actbar { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px 4px; font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.actbar .chk { font-weight: 400; font-size: 11.5px; }
+#journal { list-style: none; margin: 0; padding: 0 6px 10px; overflow: auto; flex: 1; min-height: 0; }
+#journal li { display: flex; gap: 8px; padding: 6px; border-radius: 4px; align-items: flex-start; }
+#journal li.go { cursor: pointer; }
+#journal li.go:hover { background: var(--accent-weak); }
+#journal li p { margin: 0; font-size: 12px; line-height: 1.4; }
+#journal li small { color: var(--muted); font-size: 11px; }
+#journal li.empty { color: var(--muted); font-size: 12px; padding: 12px 6px; }
+.isec.who p { display: flex; gap: 8px; align-items: center; }
+.callout { background: var(--accent-weak); border-radius: 4px; padding: 8px 10px; color: var(--ink) !important; }
+.callout.err { background: color-mix(in srgb, var(--err) 14%, transparent); }
+.cstatus { min-height: 1em; }
+.cstatus.ok { color: var(--ok) !important; } .cstatus.err { color: var(--err) !important; }
+.help summary { cursor: pointer; color: var(--accent); font-size: 12px; }
+.help ol { margin: 6px 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
+.help p { font-size: 11.5px !important; }
+.linkbtn { display: flex; width: 100%; justify-content: space-between; gap: 8px; border: 1px solid var(--line); background: var(--canvas); border-radius: 4px; padding: 6px 10px; margin-top: 4px; cursor: pointer; text-align: left; }
+.linkbtn:hover { border-color: var(--accent); }
+.linkbtn small { color: var(--muted); }
+.row2 { display: flex; gap: 6px; }
+.plist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.pchip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px 2px 2px; font-size: 12px; }
+.pchip small { color: var(--muted); }
+
 </style>
 </head>
 <body>
 <div id="app">
   <header id="top">
-    <div class="brand"><strong>UML Agent</strong></div>
+    <div class="brand"><strong>UML Editor</strong></div>
     <label class="mname" for="modelName"><span class="sr">Nom du modèle</span><input id="modelName" spellcheck="false"></label>
     <div class="tools" role="toolbar" aria-label="Édition">
       <button class="btn" id="btnAddClass" title="Nouvelle classe au centre de la vue (ou double-clic sur le fond)">+ Classe</button>
@@ -273,6 +292,7 @@ textarea.inline { padding: 6px 8px; font-family: var(--font-ui); resize: none; l
     </div>
     <div class="right">
       <button class="pill" id="btnIssues" title="Afficher la validation"></button>
+      <button class="btn collab" id="btnCollab">Partager</button>
       <button class="btn" id="btnImport">Importer</button>
       <div class="menuwrap">
         <button class="btn primary" id="btnExport" aria-haspopup="true" aria-expanded="false">Exporter</button>
@@ -292,38 +312,17 @@ textarea.inline { padding: 6px 8px; font-family: var(--font-ui); resize: none; l
   <aside id="left">
     <div class="tabs" role="tablist">
       <button role="tab" id="tabExplorer" data-tab="explorer" aria-selected="true">Explorateur</button>
-      <button role="tab" id="tabAgent" data-tab="agent" aria-selected="false">Agent <span class="beta">bêta</span></button>
+      <button role="tab" id="tabActivity" data-tab="activity" aria-selected="false">Activité</button>
     </div>
     <section id="pane-explorer" class="pane">
       <div class="search"><label for="q" class="sr">Rechercher une classe</label><input id="q" type="search" placeholder="Rechercher une classe…" spellcheck="false"></div>
       <div id="tree"></div>
     </section>
-    <section id="pane-agent" class="pane" hidden>
-      <div class="phead">
-        <p class="avail" id="avail">Connexion à Claude…</p>
-        <label class="tier" for="tier"><span class="sr">Modèle</span>
-          <select id="tier"><option value="quick">Rapide</option><option value="default" selected>Standard</option><option value="complex">Max</option></select>
-        </label>
-      </div>
-      <div id="chat" aria-live="polite"></div>
-      <div id="chips"></div>
-      <form id="askForm">
-        <label for="ask" class="sr">Demande</label>
-        <textarea id="ask" rows="3" placeholder="Ex. ajoute les rôles manquants sur les associations"></textarea>
-        <div class="row">
-          <span class="kbd">Ctrl+Entrée</span>
-          <button type="button" class="btn" id="btnStop" hidden>Stop</button>
-          <button type="submit" class="btn primary" id="btnSend">Envoyer</button>
-        </div>
-      </form>
-      <details id="ext">
-        <summary>Autre LLM (local ou en ligne)</summary>
-        <p>Copie le prompt (ta demande ci-dessus + le modèle), colle-le dans n'importe quel LLM, puis colle sa réponse JSON ici.</p>
-        <button type="button" class="btn" id="btnCopyPrompt">Copier le prompt</button>
-        <label for="extOps" class="sr">Réponse JSON</label>
-        <textarea id="extOps" rows="4" spellcheck="false" placeholder='{"message": "...", "ops": [{"op": "add_class", ...}]}'></textarea>
-        <button type="button" class="btn" id="btnApplyExt">Appliquer</button>
-      </details>
+    <section id="pane-activity" class="pane" hidden>
+      <div id="syncBox" class="phead2"></div>
+      <div id="people"></div>
+      <div class="actbar"><span>Qui a fait quoi</span><label class="chk" for="actLayout"><input type="checkbox" id="actLayout"> déplacements</label></div>
+      <ol id="journal"></ol>
     </section>
   </aside>
 
@@ -1776,79 +1775,189 @@ const Core = (() => {
     return ext;
   }
 
-  /* ---------- context handed to an agent (built-in or external) ---------- */
-  function libraryIndex() {
-    const lines = [];
-    for (const [mod, label] of Object.entries(MODULES)) {
-      const cs = Object.values(LIB).filter((c) => c.module === mod && !c.hookOf && c.stereotype !== "CodeList");
-      if (!cs.length) continue;
-      lines.push(`# ${mod} (${label})`);
-      cs.forEach((c) => lines.push(`${c.name} «${c.stereotype}»${c.abstract ? " abstract" : ""}${c.superclass ? " <- " + c.superclass : ""}`));
+
+  /* ===================== collaboration: diff, journal, 3-way merge =====================
+     Everything here is pure: the UI decides when to call it, GitHub stores the result.  */
+  const J = (v) => (v === undefined ? undefined : JSON.stringify(v));
+  const byKey = (arr, k) => { const o = {}; for (const x of arr || []) o[x[k]] = x; return o; };
+  const relLabel = (r) => `${r.from} → ${r.to}`;
+
+  // what changed between two states, entity by entity
+  function diffStates(a, b) {
+    const d = { classes: { added: [], removed: [], changed: [], renamed: [] }, relations: { added: [], removed: [], changed: [] }, notes: { added: [], removed: [], changed: [] }, model: [], moved: 0, styled: 0, shown: 0 };
+    if (!a || !b) return d;
+    const ac = byKey(a.model.classes, "name"), bc = byKey(b.model.classes, "name");
+    for (const n of Object.keys(bc)) {
+      if (!ac[n]) d.classes.added.push(n);
+      else if (J(ac[n]) !== J(bc[n])) {
+        const x = ac[n], y = bc[n], what = [];
+        if (J(x.attributes) !== J(y.attributes)) what.push("attributs");
+        if (J(x.operations) !== J(y.operations)) what.push("opérations");
+        if (J({ ...x, attributes: 0, operations: 0 }) !== J({ ...y, attributes: 0, operations: 0 })) what.push("propriétés");
+        d.classes.changed.push({ name: n, what });
+      }
     }
-    lines.push("# CodeLists CityGML: " + Object.values(LIB).filter((c) => c.stereotype === "CodeList").map((c) => c.name).join(", "));
-    return lines.join("\n");
+    for (const n of Object.keys(ac)) if (!bc[n]) d.classes.removed.push(n);
+    // a class that disappears while another with the same content appears was renamed
+    const sig = (c) => J({ ...c, name: 0 });
+    for (const o of [...d.classes.removed]) {
+      const i = d.classes.added.findIndex((n) => sig(bc[n]) === sig(ac[o]));
+      if (i < 0 && !(d.classes.removed.length === 1 && d.classes.added.length === 1)) continue;
+      const n = d.classes.added.splice(i < 0 ? 0 : i, 1)[0];
+      d.classes.removed.splice(d.classes.removed.indexOf(o), 1);
+      d.classes.renamed.push({ from: o, to: n });
+    }
+    for (const [key, arr] of [["relations", "relations"], ["notes", "notes"]]) {
+      const x = byKey(a.model[arr], "id"), y = byKey(b.model[arr], "id");
+      for (const id of Object.keys(y)) if (!x[id]) d[key].added.push(y[id]); else if (J(x[id]) !== J(y[id])) d[key].changed.push(y[id]);
+      for (const id of Object.keys(x)) if (!y[id]) d[key].removed.push(x[id]);
+    }
+    if (d.classes.renamed.length) {
+      // relations and notes that only followed a rename are not separate changes
+      const ren = Object.fromEntries(d.classes.renamed.map((r) => [r.from, r.to]));
+      const follow = (o) => { const c = { ...o }; for (const k of ["from", "to", "near"]) if (ren[c[k]]) c[k] = ren[c[k]]; return c; };
+      const x = byKey(a.model.relations, "id"), xn = byKey(a.model.notes, "id");
+      d.relations.changed = d.relations.changed.filter((r) => J(follow(x[r.id])) !== J(r));
+      d.notes.changed = d.notes.changed.filter((n) => J(follow(xn[n.id])) !== J(n));
+    }
+    for (const k of ["name", "title", "alias", "prefix", "profile", "externalTypes"]) if (J(a.model[k]) !== J(b.model[k])) d.model.push(k);
+    const L = (s) => s.layout || {};
+    for (const k of ["nodes", "edges", "notes"]) {
+      const x = L(a)[k] || {}, y = L(b)[k] || {};
+      for (const id of new Set([...Object.keys(x), ...Object.keys(y)])) if (x[id] && y[id] && J(x[id]) !== J(y[id])) d.moved++;
+    }
+    if (J(L(a).style) !== J(L(b).style)) d.styled++;
+    if (J(L(a).hidden) !== J(L(b).hidden) || J(L(a).hiddenPackages) !== J(L(b).hiddenPackages)) d.shown++;
+    return d;
   }
-  function libraryDetails(names) {
-    const E = { classes: [], relations: [] };
-    return (names || []).slice(0, 12).map((n) => {
-      const c = LIB[stripPrefix(n)];
-      if (!c) return { name: n, error: "inconnue" };
-      return {
-        name: c.name, module: c.module, stereotype: c.stereotype, abstract: c.abstract, superclass: c.superclass,
-        ancestors: ancestors(E, c.name).map((a) => a.name),
-        attributes: c.attributes.map((a) => (a.type ? `${a.name}: ${a.type} [${a.mult}]` : a.name)),
-        inherited: inheritedAttributes(E, c.name).map((a) => `${a.name}: ${a.type} [${a.mult}] (${a.from})`),
-        adeHook: c.stereotype === "FeatureType" ? "ADEOf" + c.name : undefined
-      };
-    });
-  }
-  const PROFILE_LABEL = { uml: "plain UML class diagram (no domain rules)", iso19109: "ISO 19109 application schema", citygml: "CityGML 3.0 ADE" };
-  function compactModel(model) {
-    return {
-      name: model.name, profile: PROFILE_LABEL[model.profile] || model.profile,
-      externalTypes: (model.externalTypes || []).length ? model.externalTypes : undefined,
-      classes: model.classes.map((c) => ({
-        name: c.name, stereotype: c.stereotype || undefined, abstract: c.abstract || undefined,
-        external: c.external ? "stub of a class defined elsewhere (read-only)" : undefined,
-        package: c.package !== model.name ? c.package : undefined,
-        attributes: c.attributes.length ? c.attributes.map((a) => attrText(a, isLiteralClass(c))) : undefined,
-        operations: c.operations.length ? c.operations.map(opText) : undefined
-      })),
-      relations: model.relations.map((r) => `${r.id}: ${r.from} ${r.fromMult ? "[" + r.fromMult + "] " : ""}${r.kind}${ASSOC_KINDS.includes(r.kind) ? "(nav " + r.nav + ")" : ""} -> ${r.to}${r.toMult ? " [" + r.toMult + "]" : ""}${r.name ? " name=" + r.name : ""}${r.toRole ? " toRole=" + r.toRole : ""}${r.fromRole ? " fromRole=" + r.fromRole : ""}`),
-      notes: model.notes.map((n) => `${n.id}${n.near ? " (on " + n.near + ")" : ""}: ${n.text.slice(0, 80)}`)
-    };
+  const isEmptyDiff = (d) => !(d.classes.added.length || d.classes.removed.length || d.classes.changed.length || d.classes.renamed.length ||
+    d.relations.added.length || d.relations.removed.length || d.relations.changed.length || d.notes.added.length || d.notes.removed.length || d.notes.changed.length ||
+    d.model.length || d.moved || d.styled || d.shown);
+  const modelChanged = (d) => !isEmptyDiff({ ...d, moved: 0, styled: 0, shown: 0 });
+
+  // one journal line per change, in French, plus the classes and notes it touches
+  function describeDiff(d) {
+    const parts = [], refs = new Set();
+    const list = (arr) => (arr.length <= 3 ? arr.join(", ") : `${arr.slice(0, 3).join(", ")} et ${arr.length - 3} autres`);
+    const pl = (n, s) => `${n} ${s}${n > 1 ? "s" : ""}`;
+    const { classes: C, relations: R, notes: N } = d;
+    if (C.added.length) { parts.push(C.added.length === 1 ? `a ajouté la classe ${C.added[0]}` : `a ajouté ${pl(C.added.length, "classe")} (${list(C.added)})`); C.added.forEach((n) => refs.add(n)); }
+    for (const r of C.renamed) { parts.push(`a renommé ${r.from} en ${r.to}`); refs.add(r.to); }
+    if (C.changed.length) {
+      if (C.changed.length === 1) { const c = C.changed[0]; parts.push(`a modifié ${c.what.length ? c.what.join(" et ") + " de " : ""}${c.name}`); }
+      else parts.push(`a modifié ${pl(C.changed.length, "classe")} (${list(C.changed.map((c) => c.name))})`);
+      C.changed.forEach((c) => refs.add(c.name));
+    }
+    if (C.removed.length) parts.push(C.removed.length === 1 ? `a supprimé la classe ${C.removed[0]}` : `a supprimé ${pl(C.removed.length, "classe")} (${list(C.removed)})`);
+    if (R.added.length) { parts.push(R.added.length === 1 ? `a relié ${relLabel(R.added[0])}` : `a ajouté ${pl(R.added.length, "relation")}`); R.added.forEach((r) => { refs.add(r.from); refs.add(r.to); }); }
+    if (R.changed.length) { parts.push(R.changed.length === 1 ? `a modifié la relation ${relLabel(R.changed[0])}` : `a modifié ${pl(R.changed.length, "relation")}`); R.changed.forEach((r) => { refs.add(r.from); refs.add(r.to); }); }
+    if (R.removed.length) parts.push(R.removed.length === 1 ? `a supprimé la relation ${relLabel(R.removed[0])}` : `a supprimé ${pl(R.removed.length, "relation")}`);
+    const quote = (n) => { const t = String(n.text || "").replace(/\s+/g, " ").trim(); return t.length > 40 ? `« ${t.slice(0, 40)}… »` : `« ${t} »`; };
+    if (N.added.length) { parts.push(N.added.length === 1 ? `a ajouté une note ${quote(N.added[0])}` : `a ajouté ${pl(N.added.length, "note")}`); N.added.forEach((n) => refs.add("note:" + n.id)); }
+    if (N.changed.length) { parts.push(N.changed.length === 1 ? `a modifié la note ${quote(N.changed[0])}` : `a modifié ${pl(N.changed.length, "note")}`); N.changed.forEach((n) => refs.add("note:" + n.id)); }
+    if (N.removed.length) parts.push(N.removed.length === 1 ? `a supprimé la note ${quote(N.removed[0])}` : `a supprimé ${pl(N.removed.length, "note")}`);
+    if (d.model.length) parts.push(d.model.includes("name") ? "a renommé le modèle" : "a modifié les propriétés du modèle");
+    const structural = parts.length;
+    if (!structural) {
+      if (d.moved) parts.push(d.moved === 1 ? "a déplacé un élément" : `a déplacé ${d.moved} éléments`);
+      if (d.styled) parts.push("a changé des couleurs");
+      if (d.shown) parts.push("a masqué ou réaffiché des classes");
+    }
+    let text = parts.slice(0, 3).join(", ");
+    if (parts.length > 3) text += ` et ${parts.length - 3} autre${parts.length > 4 ? "s" : ""} changement${parts.length > 4 ? "s" : ""}`;
+    return { text, refs: [...refs], kind: structural ? "model" : "layout" };
   }
 
-  const OPS_DOC = `OPS (JSON objects, field "op"):
-- {"op":"add_class","name":"GreenRoof","stereotype":"FeatureType|DataType|CodeList|Enumeration|Union|Interface|\\"\\"","abstract":false,"superclass":"AbstractOccupiedSpace","attributes":[{"name":"substrateDepth","type":"Length","mult":"0..1"}],"operations":[{"name":"area","params":"","type":"Real"}],"doc":"..."}
-  Enumeration values go in "attributes" as {"name":"literal"}.
-- {"op":"update_class","name":"GreenRoof","set":{"name":"NewName","stereotype":"...","abstract":true,"package":"...","doc":"..."}}
-- {"op":"delete_class","name":"X"}
-- {"op":"add_attribute","class":"GreenRoof","name":"vegetatedArea","type":"Area","mult":"0..1","vis":"+"}
-- {"op":"update_attribute","class":"GreenRoof","name":"vegetatedArea","set":{"name":"...","type":"...","mult":"..."}} / {"op":"delete_attribute","class":"GreenRoof","name":"vegetatedArea"}
-- {"op":"add_operation","class":"X","name":"compute","params":"depth: Real","type":"Volume"} / update_operation / delete_operation
-- {"op":"add_relation","kind":"association|aggregation|composition|generalization|realization|dependency","from":"GreenRoof","to":"RoofSurface","name":"installedOn","toRole":"roofSurface","fromMult":"0..*","toMult":"1..*","nav":"to|both|none"}
-  generalization/realization: "from" is the subclass. composition/aggregation: "from" is the whole.
-- {"op":"update_relation","id":"R3","set":{...}} / {"op":"delete_relation","id":"R3"}
-- {"op":"add_note","text":"...","near":"GreenRoof"} / {"op":"delete_note","id":"N4"}
-- {"op":"set_model","name":"NBS_ADE","profile":"uml|iso19109|citygml","externalTypes":["TypeDefinedElsewhere"]}
-Classes marked external are stubs from other packages: reference them, do not edit or delete them.`;
+  /* ---------- 3-way merge ----------
+     base = last version both sides had, mine = local, theirs = remote.
+     Per entity: whoever changed it wins; both changed it differently = conflict, mine wins
+     (the person merging is the one who just edited it).                                   */
+  function merge3Map(b, m, t, onConflict) {
+    b = b || {}; m = m || {}; t = t || {};
+    const out = {};
+    for (const k of new Set([...Object.keys(t), ...Object.keys(m)])) {
+      const bv = J(b[k]), mv = J(m[k]), tv = J(t[k]);
+      let v;
+      if (mv === bv) v = t[k];
+      else if (tv === bv || tv === mv) v = m[k];
+      else { v = m[k]; if (onConflict) onConflict(k); }
+      if (v !== undefined) out[k] = clone(v);
+    }
+    return out;
+  }
+  // keeps the remote order, then appends what only exists locally, in local order
+  function ordered(map, theirsArr, mineArr, key) {
+    const seen = new Set(), out = [];
+    for (const x of [...theirsArr, ...mineArr]) { const k = x[key]; if (seen.has(k) || !(k in map)) continue; seen.add(k); out.push(map[k]); }
+    return out;
+  }
+  function mergeStates(base, mine, theirs) {
+    base = clone(base || theirs); mine = clone(mine); theirs = clone(theirs);
+    const conflicts = [];
+    const onC = (what) => (k) => conflicts.push(what + ":" + k);
+    // ids are "R"/"N" + a counter: two people can create the same id for different things
+    let seq = Math.max(mine.model.seq || 1, theirs.model.seq || 1, base.model.seq || 1);
+    for (const [arr, lay] of [["relations", "edges"], ["notes", "notes"]]) {
+      const bk = byKey(base.model[arr], "id"), tk = byKey(theirs.model[arr], "id");
+      for (const x of mine.model[arr]) {
+        if (bk[x.id] || !tk[x.id] || J(tk[x.id]) === J(x)) continue;
+        const nid = (arr === "relations" ? "R" : "N") + seq++;
+        if (mine.layout[lay] && mine.layout[lay][x.id]) { mine.layout[lay][nid] = mine.layout[lay][x.id]; delete mine.layout[lay][x.id]; }
+        x.id = nid;
+      }
+    }
+    const M = mine.model, T = theirs.model, B = base.model;
+    const out = clone(theirs);
+    const cm = merge3Map(byKey(B.classes, "name"), byKey(M.classes, "name"), byKey(T.classes, "name"), onC("class"));
+    out.model.classes = ordered(cm, T.classes, M.classes, "name");
+    for (const arr of ["relations", "notes"]) {
+      const mm = merge3Map(byKey(B[arr], "id"), byKey(M[arr], "id"), byKey(T[arr], "id"), onC(arr));
+      out.model[arr] = ordered(mm, T[arr], M[arr], "id");
+    }
+    const props = merge3Map(
+      Object.fromEntries(["name", "title", "alias", "prefix", "profile", "externalTypes"].map((k) => [k, B[k]])),
+      Object.fromEntries(["name", "title", "alias", "prefix", "profile", "externalTypes"].map((k) => [k, M[k]])),
+      Object.fromEntries(["name", "title", "alias", "prefix", "profile", "externalTypes"].map((k) => [k, T[k]])), onC("model"));
+    for (const k of ["name", "title", "alias", "prefix", "profile", "externalTypes"]) { if (props[k] === undefined) delete out.model[k]; else out.model[k] = props[k]; }
+    out.model.seq = Math.max(seq, M.seq || 1, T.seq || 1);
+    const BL = base.layout || {}, ML = mine.layout || {}, TL = theirs.layout || {};
+    for (const k of ["nodes", "edges", "notes"]) out.layout[k] = merge3Map(BL[k], ML[k], TL[k]);
+    const bs = normStyle(clone(BL.style)), ms = normStyle(clone(ML.style)), ts = normStyle(clone(TL.style));
+    out.layout.style = normStyle({});
+    for (const k of ["classes", "packages", "stereotypes"]) out.layout.style[k] = merge3Map(bs[k], ms[k], ts[k]);
+    for (const k of ["hidden", "hiddenPackages"]) out.layout[k] = J(ML[k]) === J(BL[k]) ? clone(TL[k] || []) : clone(ML[k] || []);
+    // layout entries of things that no longer exist
+    const names = new Set(out.model.classes.map((c) => c.name)), rels = new Set(out.model.relations.map((r) => r.id)), notes = new Set(out.model.notes.map((n) => n.id));
+    for (const id of Object.keys(out.layout.edges)) if (!rels.has(id)) delete out.layout.edges[id];
+    for (const id of Object.keys(out.layout.notes)) if (!notes.has(id)) delete out.layout.notes[id];
+    for (const id of Object.keys(out.layout.style.classes)) if (!names.has(id)) delete out.layout.style.classes[id];
+    return { state: out, conflicts };
+  }
 
-  const RULES_DOC = `MODELLING RULES when the profile is ISO 19109 or CityGML (skip them for a plain UML model):
-- Every new «FeatureType» of a CityGML ADE inherits (directly or not) from a CityGML class: choose the most specific one (spaces: AbstractOccupiedSpace / AbstractUnoccupiedSpace / AbstractLogicalSpace; surfaces: AbstractThematicSurface or a concrete surface).
-- To ADD PROPERTIES to an existing CityGML class (e.g. Building), do NOT subclass it: create a concrete «DataType» that generalizes to the ADE hook "ADEOf<Class>" and put the properties there.
-- Abstract classes are named Abstract*. Class names UpperCamelCase, attribute names lowerCamelCase.
-- Attribute types: ISO 19103 / CityGML basic types (CharacterString, Integer, Real, Boolean, Date, DateTime, URI, Length, Area, Volume, Measure, Code, GM_Solid, GM_MultiSurface ...), or a «DataType»/«CodeList»/«Enumeration» of the model or of CityGML. Create missing CodeLists (names end with "Value").
-- Relations between «FeatureType» are associations with a role name, never attributes. DataTypes are attribute types, not association ends.
-- Multiplicities: "1", "0..1", "0..*", "1..*". Single inheritance.
-- Never touch layout: the user positions boxes by hand; the page lays out new boxes itself.`;
+  // journal: entries are { id, t, uid, name, text, refs, kind }; union by id, oldest first
+  const JOURNAL_MAX = 400;
+  function mergeJournal(a, b) {
+    const seen = new Map();
+    for (const e of [...(a || []), ...(b || [])]) if (e && e.id && !seen.has(e.id)) seen.set(e.id, e);
+    return [...seen.values()].sort((x, y) => x.t - y.t).slice(-JOURNAL_MAX);
+  }
+
+  // the file a shared space is stored in
+  const SPACE_FORMAT = "uml-agent-space";
+  function spaceDoc(state, journal) { return { format: SPACE_FORMAT, version: 1, saved: new Date().toISOString(), state, journal: journal || [] }; }
+  function readSpaceDoc(data) {
+    if (data && data.format === SPACE_FORMAT && data.state) return { state: migrate(data.state), journal: Array.isArray(data.journal) ? data.journal : [] };
+    if (data && data.model) return { state: migrate(data), journal: [] };
+    throw new Error("Ce fichier n'est pas un espace UML Editor.");
+  }
 
   return {
-    STEREOS, UI_STEREOS, PRIMITIVES, MODULES, LIB, REL_KINDS, ASSOC_KINDS, PROFILES, OPS_DOC, RULES_DOC,
+    STEREOS, UI_STEREOS, PRIMITIVES, MODULES, LIB, REL_KINDS, ASSOC_KINDS, PROFILES,
     clone, emptyState, emptyStyle, normStyle, findClass, resolve, supersOf, ancestors, inheritedAttributes, isLiteralClass, normStereo, stripPrefix,
     parseMember, attrText, opText, applyOps, migrate, validate, visibleRefs, layout, multOK,
     toPlantUML, toMermaid, fromPlantUML, fromMermaid, detectFormat, importText, mergeState,
-    toCityJSONExtension, libraryIndex, libraryDetails, compactModel
+    toCityJSONExtension,
+    diffStates, isEmptyDiff, modelChanged, describeDiff, mergeStates, mergeJournal, spaceDoc, readSpaceDoc, SPACE_FORMAT
   };
 })();
 
@@ -1886,8 +1995,8 @@ Classes marked external are stubs from other packages: reference them, do not ed
   let drag = null;
   let clipboard = null;
   let openRow = null;
-  let sample = null, toolsOK = false, downloads = null, agentCtl = null;
-  let chatTurns = [];
+  let downloads = null;
+  let space = null; // the shared space this tab is connected to, see 60-collab.js
   const pendingNear = {};
 
   const svg = $("#svg"), vp = $("#viewport"), stage = $("#stage");
@@ -1920,7 +2029,8 @@ Classes marked external are stubs from other packages: reference them, do not ed
 
   /* ---------------- persistence & history ---------------- */
   const snapshot = () => JSON.stringify(S);
-  function save() { writeStore(STORE_KEY, snapshot()); }
+  // a shared space keeps its own local copy, so joining one never overwrites solo work
+  function save() { if (space) saveSpaceCache(); else writeStore(STORE_KEY, snapshot()); }
   function load() {
     for (const k of [STORE_KEY, OLD_KEY]) {
       const st = readStore(k);
@@ -1934,9 +2044,17 @@ Classes marked external are stubs from other packages: reference them, do not ed
     return st;
   }
   let lastNudge = 0;
-  function pushUndo(before) { undoStack.push(before); if (undoStack.length > 120) undoStack.shift(); redoStack = []; }
-  function undo() { if (!undoStack.length) return; closeInline(false); redoStack.push(snapshot()); S = JSON.parse(undoStack.pop()); fixSel(); afterChange(); }
-  function redo() { if (!redoStack.length) return; closeInline(false); undoStack.push(snapshot()); S = JSON.parse(redoStack.pop()); fixSel(); afterChange(); }
+  // history entries are { b: state before, a: state after }. When someone else changed the model in between,
+  // going back is a 3-way merge (base = after, mine = before, theirs = now): only my own change is reverted.
+  function pushUndo(before) { undoStack.push({ b: before, a: null }); if (undoStack.length > 120) undoStack.shift(); redoStack = []; }
+  function sealUndo() { const e = undoStack[undoStack.length - 1]; if (e && e.a == null) e.a = snapshot(); }
+  function travel(e) {
+    const now = snapshot();
+    S = e.a == null || e.a === now ? JSON.parse(e.b) : prepare(Core.mergeStates(JSON.parse(e.a), JSON.parse(e.b), S).state);
+    return { b: now, a: snapshot() };
+  }
+  function undo() { if (!undoStack.length) return; closeInline(false); redoStack.push(travel(undoStack.pop())); fixSel(); afterChange(); }
+  function redo() { if (!redoStack.length) return; closeInline(false); const e = travel(redoStack.pop()); undoStack.push(e); fixSel(); afterChange(); }
 
   // every model change goes through here
   function runOps(ops, { source = "ui", inspector = true, quiet = false } = {}) {
@@ -2117,7 +2235,13 @@ Classes marked external are stubs from other packages: reference them, do not ed
   function noteGeo(n) {
     const p = S.layout.notes[n.id] || { x: 0, y: 0, w: 210 };
     const lines = wrapText(n.text || " ", p.w - 22);
-    return { x: p.x, y: p.y, w: p.w, lines, h: Math.max(44, lines.length * 16 + 18) };
+    const by = noteByline(n);
+    return { x: p.x, y: p.y, w: p.w, lines, by, h: Math.max(44, lines.length * 16 + 18 + (by ? 14 : 0)) };
+  }
+  // "— Yassine" under a note, "— Yassine, modifiée par Ali" once someone else edited it
+  function noteByline(n) {
+    if (!n.by) return "";
+    return "— " + n.by + (n.eby && n.eby !== n.by ? ", modifiée par " + n.eby : "");
   }
   function placeNotes() {
     const bb = bbox(true);
@@ -2128,7 +2252,7 @@ Classes marked external are stubs from other packages: reference them, do not ed
     for (const n of S.model.notes) {
       if (S.layout.notes[n.id]) continue;
       const g = n.near && geo[n.near];
-      const h = Math.max(44, wrapText(n.text || " ", 188).length * 16 + 18);
+      const h = Math.max(44, wrapText(n.text || " ", 188).length * 16 + 18 + (n.by ? 14 : 0));
       let spot = null;
       if (g && g.x != null) {
         for (const [cx, cy] of [[g.x + g.w + 40, g.y], [g.x, g.y + g.h + 30], [g.x - 250, g.y], [g.x, g.y - h - 40]]) { const r = { x: cx, y: cy, w: 210, h }; if (free(r)) { spot = r; break; } }
@@ -2286,7 +2410,7 @@ Classes marked external are stubs from other packages: reference them, do not ed
 .mk-line{fill:none;stroke:${P.ink};stroke-width:1.2}.mk-hollow{fill:${P.canvas};stroke:${P.ink};stroke-width:1.2}.mk-solid{fill:${P.ink};stroke:${P.ink}}
 .mk-s.mk-line,.mk-s.mk-hollow{stroke:${P.accent}}.mk-s.mk-solid{fill:${P.accent};stroke:${P.accent}}
 .mk-r.mk-line,.mk-r.mk-hollow{stroke:${P.ref}}.mk-r.mk-solid{fill:${P.ref};stroke:${P.ref}}
-.note .nbox{fill:${P.note};stroke:${P.muted};stroke-width:1}.note .nfold{fill:none;stroke:${P.muted}}.note text{font:400 11.5px ${P.sans};fill:${P.ink};pointer-events:none}
+.note .nbox{fill:${P.note};stroke:${P.muted};stroke-width:1}.note .nfold{fill:none;stroke:${P.muted}}.note text{font:400 11.5px ${P.sans};fill:${P.ink};pointer-events:none}.note text.nby{font:italic 400 10px ${P.sans};fill:${P.muted}}
 .note.sel .nbox{stroke:${P.accent};stroke-width:2}
 .rubber{fill:${P.weak};fill-opacity:.35;stroke:${P.accent};stroke-dasharray:4 3}
 .linkline{stroke:${P.accent};stroke-width:1.6;stroke-dasharray:5 4;fill:none;pointer-events:none}`;
@@ -2424,6 +2548,7 @@ Classes marked external are stubs from other packages: reference them, do not ed
     let s = `<g class="note${isSel ? " sel" : ""}" data-note="${esc(n.id)}" transform="translate(${g.x},${g.y})">`;
     s += `<path class="nbox" d="M0,0 H${g.w - 12} L${g.w},12 V${g.h} H0 Z"/><path class="nfold" d="M${g.w - 12},0 V12 H${g.w}"/>`;
     g.lines.forEach((l, i) => (s += `<text x="10" y="${20 + i * 16}">${esc(l)}</text>`));
+    if (g.by) s += `<text class="nby" x="10" y="${g.h - 8}">${esc(g.by)}</text>`;
     return s + "</g>";
   }
   function noteLinks() {
@@ -2526,6 +2651,8 @@ Classes marked external are stubs from other packages: reference them, do not ed
 
   function afterChange({ inspector = true, modelSame = false } = {}) {
     if (!modelSame) { issues = Core.validate(S.model); indexIssues(); }
+    noteChanges();
+    sealUndo();
     ensurePositions();
     render();
     renderTree();
@@ -3180,8 +3307,8 @@ Classes marked external are stubs from other packages: reference them, do not ed
 
   $$(".tabs button").forEach((b) => b.addEventListener("click", () => {
     $$(".tabs button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
-    $("#pane-explorer").hidden = b.dataset.tab !== "explorer";
-    $("#pane-agent").hidden = b.dataset.tab !== "agent";
+    $$("#left .pane").forEach((p) => (p.hidden = p.id !== "pane-" + b.dataset.tab));
+    if (b.dataset.tab === "activity") renderActivity();
   }));
 
   /* ---------------- inspector ---------------- */
@@ -3208,6 +3335,14 @@ Classes marked external are stubs from other packages: reference them, do not ed
   const PROFILE_NAME = { uml: "UML libre", iso19109: "Schéma ISO 19109", citygml: "ADE CityGML 3.0" };
 
   function renderInspector() {
+    renderInspectorPanel();
+    const o = selOne();
+    if (o && (o.kind === "class" || o.kind === "note")) {
+      const html = whoBox(o.kind === "note" ? "note:" + o.id : o.id), first = insp.querySelector(".isec");
+      if (html) first ? first.insertAdjacentHTML("afterend", html) : insp.insertAdjacentHTML("beforeend", html);
+    }
+  }
+  function renderInspectorPanel() {
     const o = selOne();
     if (!o) return selCount() ? renderMultiPanel() : renderModelPanel();
     if (o.kind === "class") return renderClassPanel(Core.findClass(S.model, o.id));
@@ -3356,7 +3491,8 @@ Classes marked external are stubs from other packages: reference them, do not ed
   function renderNotePanel(n) {
     if (!n) { clearSel(); return renderModelPanel(); }
     insp.innerHTML = `
-      <section class="isec"><h3>Note</h3>
+      <section class="isec"><h3>Note${n.by ? ` <span class="sub">par ${esc(n.by)}</span>` : ""}</h3>
+        ${n.by ? `<p>Écrite par <b>${esc(n.by)}</b>${n.at ? ` le ${esc(new Date(n.at).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}` : ""}${n.eby ? ` · modifiée par <b>${esc(n.eby)}</b>${n.eat ? `, ${esc(ago(Date.parse(n.eat)))}` : ""}` : ""}</p>` : ""}
         ${fld("Texte", `<textarea id="f-note" rows="6">${esc(n.text)}</textarea>`)}
         ${fld("Attachée à la classe", `<input id="f-near" class="mono" list="dl-own" value="${esc(n.near || "")}" placeholder="aucune" spellcheck="false">`)}
         <div class="btnrow"><button class="btn small danger" id="n-del">Supprimer la note</button></div>
@@ -3642,6 +3778,7 @@ Classes marked external are stubs from other packages: reference them, do not ed
       try {
         if (fmt === "json") {
           const data = extractJSON(text);
+          if (data && data.format === Core.SPACE_FORMAT && data.state) { parsed.push({ name: src.name, saved: data.state }); continue; }
           if (data && data.model && Array.isArray(data.model.classes)) { parsed.push({ name: src.name, saved: data }); continue; }
           if (data && Array.isArray(data.classes)) { parsed.push({ name: src.name, saved: { model: data } }); continue; }
           const ops = Array.isArray(data) ? data : data && data.ops;
@@ -3751,175 +3888,440 @@ Classes marked external are stubs from other packages: reference them, do not ed
     return st;
   }
 
-  /* ---------------- agent (optional; the editor works without it) ---------------- */
-  const chat = $("#chat");
-  function addMsg(role, text, cls = "") {
-    const d = document.createElement("div");
-    d.className = `msg ${role} ${cls}`.trim();
-    d.textContent = text;
-    chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
-    return d;
+  /* ---------------- collaboration: who did what, and shared spaces stored in a GitHub repository ----------------
+     A shared space is one file, espaces/<nom>.uml.json, on a branch of its own ("espaces", so saves never redeploy
+     the site). Each save is a commit signed with the member's name; GitHub's file sha makes concurrent saves safe:
+     the second one is refused, merges what the first one did (Core.mergeStates) and saves again.               */
+  const ME_KEY = "uml-agent-me", GH_KEY = "uml-agent-github", SPACES_KEY = "uml-agent-spaces", JOURNAL_KEY = "uml-agent-journal";
+  const GH = "https://api.github.com";
+  const me = Object.assign({ uid: "", name: "" }, readStore(ME_KEY) || {});
+  if (!me.uid) { me.uid = Math.random().toString(36).slice(2, 10); writeStore(ME_KEY, me); }
+  const ghConf = Object.assign({ token: "", repo: "", branch: "espaces", login: "" }, readStore(GH_KEY) || {});
+  const myName = () => me.name || ghConf.login || "Anonyme";
+  let journal = [];
+  let logged = null;            // the state the journal last described
+  const unpushed = new Set();   // journal entries not yet saved to GitHub
+  const sync = { state: "off", msg: "", at: 0 };
+  let pushTimer = null, pollTimer = null, pushing = false, pullP = null;
+
+  /* ---------- journal ---------- */
+  // called by afterChange: describes what changed since last time, in the name of whoever is at this keyboard
+  function noteChanges() {
+    if (!logged) { logged = Core.clone(S); return; }
+    const d = Core.diffStates(logged, S);
+    if (Core.isEmptyDiff(d)) return;
+    const now = Date.now(), iso = new Date(now).toISOString();
+    for (const n of d.notes.added) { const x = S.model.notes.find((y) => y.id === n.id); if (x && !x.by) { x.by = myName(); x.at = iso; } }
+    for (const n of d.notes.changed) {
+      const x = S.model.notes.find((y) => y.id === n.id), old = logged.model.notes.find((y) => y.id === n.id);
+      if (x && old && x.text !== old.text) { x.eby = myName(); x.eat = iso; }
+    }
+    logged = Core.clone(S);
+    const desc = Core.describeDiff(d);
+    if (!desc.text) return;
+    // typing in a field, or dragging boxes around, makes one line, not fifty
+    const last = journal[journal.length - 1];
+    const same = (a, b) => a.replace(/«.*»/g, "") === b.replace(/«.*»/g, "");
+    const mergeable = last && last.uid === me.uid && last.kind === desc.kind && (!space || unpushed.has(last.id)) &&
+      (desc.kind === "layout" ? now - last.t < 120000 : now - last.t < 45000 && same(last.text, desc.text) && last.refs.join() === desc.refs.join());
+    if (mergeable) { last.t = now; last.text = desc.kind === "layout" && last.text !== desc.text ? "a réorganisé le diagramme" : desc.text; }
+    else {
+      const e = { id: me.uid + "-" + now.toString(36) + Math.random().toString(36).slice(2, 5), t: now, uid: me.uid, name: myName(), text: desc.text, refs: desc.refs, kind: desc.kind };
+      journal.push(e);
+      if (journal.length > 400) journal.splice(0, journal.length - 400);
+      if (space) unpushed.add(e.id);
+    }
+    if (space) schedulePush(); else writeStore(JOURNAL_KEY, journal);
+    renderActivity();
   }
-  function addActivity(text, level = "ok") {
-    const d = document.createElement("div");
-    d.className = "act";
-    d.innerHTML = `<span class="dot ${level}"></span><span>${esc(text)}</span>`;
-    chat.appendChild(d); chat.scrollTop = chat.scrollHeight;
+  function logEvent(text) {
+    const now = Date.now();
+    const e = { id: me.uid + "-" + now.toString(36) + Math.random().toString(36).slice(2, 5), t: now, uid: me.uid, name: myName(), text, refs: [], kind: "space" };
+    journal.push(e); if (space) unpushed.add(e.id);
+    return e;
   }
-  const CHIPS = ["Corrige les problèmes signalés par le validateur", "Ajoute les noms de rôle manquants sur les associations", "Propose les attributs qui manquent à la classe sélectionnée"];
-  $("#chips").innerHTML = CHIPS.map((c) => `<button class="chip" type="button">${esc(c)}</button>`).join("");
-  $("#chips").addEventListener("click", (e) => { const b = e.target.closest(".chip"); if (!b) return; $("#ask").value = b.textContent; $("#ask").focus(); });
 
-  function systemBlock(jsonMode) {
-    const cg = S.model.profile === "citygml";
-    return `You are the modelling agent inside "UML Agent", a web editor for UML class diagrams, with extra support for ISO 19109 application schemas and CityGML 3.0 / CityJSON extensions (ADE).
-The diagram is a structured model, never an image. ${jsonMode ? "You change it by returning operations." : "You change it ONLY by calling the tool apply_ops with a batch of operations."} The user also edits the same model by hand on a canvas, so always start from the CURRENT MODEL in the last message and keep the user's manual changes unless asked otherwise.
-
-${jsonMode ? `OUTPUT: reply with ONLY one JSON object, no prose around it:
-{"message": "<2-4 short sentences for the user, in the user's language: what you changed and at most 2 modelling questions>", "ops": [ ...operations... ]}`
-  : `WORKFLOW:
-1. ${cg ? "If you need attributes or ancestors of CityGML classes, call get_citygml_classes (only when needed)." : "Read the current model."}
-2. Call apply_ops ONCE with all operations for the request.
-3. If the result lists failed ops or validator errors caused by your change, call apply_ops once more to fix them.
-4. Finish with a short reply (2-4 sentences, in the user's language): what you changed and at most 2 modelling questions. No list of all classes, no PlantUML, no JSON in the reply.`}
-
-${Core.OPS_DOC}
-
-${S.model.profile === "uml" ? "The model is a plain UML class diagram: keep the user's naming and typing conventions, no ISO stereotypes unless asked." : Core.RULES_DOC}${cg ? `
-
-CITYGML 3.0 LIBRARY (read-only; use these exact names as relation targets; every «FeatureType» X also has the ADE hook «DataType» ADEOfX):
-${Core.libraryIndex()}` : ""}`;
+  /* ---------- small helpers ---------- */
+  const hue = (s) => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+  const initials = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
+  const avatar = (name, uid, title) => `<span class="av" style="--h:${hue(uid || name)}" title="${esc(title || name)}">${esc(initials(name))}</span>`;
+  function ago(t) {
+    const s = (Date.now() - t) / 1000;
+    if (s < 45) return "à l'instant";
+    if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
+    if (s < 6 * 3600) return `il y a ${Math.round(s / 3600)} h`;
+    const d = new Date(t);
+    return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) + " à " + d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
   }
-  function stateBlock(request) {
-    const where = (i) => (i.target.kind === "class" ? i.target.name : i.target.id);
-    const issuesTxt = issues.length ? issues.slice(0, 30).map((i) => `- ${i.level} [${where(i)}] ${i.msg}`).join("\n") : "none";
-    const o = selOne();
-    return `CURRENT MODEL:
-${JSON.stringify(Core.compactModel(S.model), null, 1)}
-
-VALIDATOR ISSUES:
-${issuesTxt}
-
-SELECTED IN THE EDITOR: ${o ? o.kind + " " + o.id : selCount() ? [...sel.nodes].join(", ") : "nothing"}
-
-REQUEST:
-${request}`;
+  const who = (e) => (e.uid === me.uid ? `${e.name} (toi)` : e.name);
+  function people() {
+    const m = new Map();
+    for (const e of journal) { const p = m.get(e.uid) || { uid: e.uid, name: e.name, n: 0, t: 0 }; p.n++; p.t = Math.max(p.t, e.t); p.name = e.name; m.set(e.uid, p); }
+    return [...m.values()].sort((a, b) => b.t - a.t);
   }
-  function agentApply(ops, label) {
-    const res = runOps(ops, { source: "agent" });
-    const errs = issues.filter((i) => i.level === "error"), warns = issues.filter((i) => i.level === "warning");
-    addActivity(`${label} · ${res.applied} ops${res.failed.length ? ` · ${res.failed.length} rejetées` : ""} · ${errs.length} erreur${errs.length > 1 ? "s" : ""} · ${warns.length} avert.`, res.failed.length || errs.length ? "warn" : "ok");
-    return {
-      applied: res.applied, failed: res.failed,
-      validator: issues.filter((i) => i.level !== "info").slice(0, 20).map((i) => `${i.level} [${i.target.kind === "class" ? i.target.name : i.target.id}] ${i.msg}`),
-      classes: S.model.classes.length
-    };
+  // "who touched this": shown in the inspector of a class or a note
+  function whoBox(ref) {
+    const es = journal.filter((e) => e.refs && e.refs.includes(ref));
+    if (!es.length) return "";
+    const first = es[0], last = es[es.length - 1];
+    return `<section class="isec who"><p>${avatar(last.name, last.uid)}<span>Dernière modif. par <b>${esc(who(last))}</b>, ${esc(ago(last.t))}${es.length > 1 && first.uid !== last.uid ? ` · d'abord par ${esc(who(first))}` : ""}</span></p></section>`;
   }
-  const ERR_COPY = {
-    not_granted: "Accès à Claude non autorisé pour cette page. L'éditeur fonctionne sans.",
-    sampling_disabled: "Claude n'est pas disponible pour ce compte ici.",
-    rate_limited: "Trop de demandes ou limite d'usage atteinte. Réessaie dans un moment.",
-    session_expired: "Session expirée: reconnecte-toi à Claude puis réessaie.",
-    refused: "Claude a refusé cette demande. Reformule-la.",
-    empty_completion: "Réponse vide. Simplifie la demande.",
-    invalid_json: "Réponse JSON illisible. Réessaie ou demande moins à la fois.",
-    prompt_too_large: "Modèle trop gros pour une seule requête. Masque des packages ou découpe la demande.",
-    tools_unavailable: "Les outils ne sont pas disponibles ici: mode JSON activé, renvoie ta demande."
-  };
-  const DISABLE_CODES = ["not_granted", "sampling_disabled", "not_declared", "capability_disabled", "capability_removed"];
 
-  async function runAgent(text) {
-    if (!sample || agentCtl) return;
-    const ctl = new AbortController(); agentCtl = ctl;
-    addMsg("user", text);
-    const bubble = addMsg("agent", "Réflexion…", "pending");
-    $("#btnSend").disabled = true; $("#btnStop").hidden = false;
-    const startSnap = snapshot(), undoDepth = undoStack.length;
-    recent = fresh(); render();
-    const tier = $("#tier").value, jsonMode = !toolsOK;
-    const input = [{ role: "user", content: systemBlock(jsonMode) }, ...chatTurns.slice(-6), { role: "user", content: stateBlock(text) }];
-    let finalText = "";
+  /* ---------- GitHub API ---------- */
+  function ghError(status, data) {
+    const m = (data && data.message) || "";
+    if (status === 0) return "GitHub injoignable: vérifie la connexion.";
+    if (status === 401) return "Jeton GitHub refusé (expiré ou mal copié).";
+    if (status === 403) return /rate limit/i.test(m) ? "Limite d'appels GitHub atteinte: réessaie dans quelques minutes." : "Ce jeton ne peut pas écrire dans ce dépôt.";
+    if (status === 404) return "Introuvable sur GitHub (dépôt, branche ou fichier), ou dépôt privé sans jeton.";
+    return `GitHub: erreur ${status}${m ? " (" + m + ")" : ""}`;
+  }
+  async function gh(path, { method = "GET", body = null, etag = null } = {}) {
+    const headers = { Accept: "application/vnd.github+json" };
+    if (ghConf.token) headers.Authorization = "Bearer " + ghConf.token;
+    if (etag) headers["If-None-Match"] = etag;
+    if (body) headers["Content-Type"] = "application/json";
+    let r;
+    try { r = await fetch(GH + path, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: "no-store" }); }
+    catch (e) { const err = new Error(ghError(0)); err.status = 0; throw err; }
+    if (r.status === 304) return { status: 304 };
+    let data = null;
+    try { data = await r.json(); } catch (e) { /* empty body */ }
+    if (!r.ok) { const err = new Error(ghError(r.status, data)); err.status = r.status; throw err; }
+    return { status: r.status, data, etag: r.headers.get("ETag") };
+  }
+  function b64encode(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+  function b64decode(b64) {
+    const bin = atob(String(b64).replace(/\s/g, ""));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+  const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
+  const contentsUrl = (sp) => `/repos/${sp.repo}/contents/${encPath(sp.path)}?ref=${encodeURIComponent(sp.branch)}`;
+  async function readRemote(sp, etag) {
+    const r = await gh(contentsUrl(sp), { etag });
+    if (r.status === 304) return null;
+    // files over 1 MB come without content: read the blob instead
+    const text = r.data.content ? b64decode(r.data.content) : b64decode((await gh(`/repos/${sp.repo}/git/blobs/${r.data.sha}`)).data.content);
+    let data;
+    try { data = JSON.parse(text); } catch (e) { throw new Error(`${sp.path} n'est pas un JSON lisible.`); }
+    return { sha: r.data.sha, etag: r.etag, doc: Core.readSpaceDoc(data) };
+  }
+  async function writeRemote(sp, doc, message) {
+    const body = { message, content: b64encode(JSON.stringify(doc, null, 1)), branch: sp.branch };
+    if (sp.sha) body.sha = sp.sha;
+    const r = await gh(`/repos/${sp.repo}/contents/${encPath(sp.path)}`, { method: "PUT", body });
+    return r.data.content.sha;
+  }
+  async function exists(sp) { try { await gh(contentsUrl(sp)); return true; } catch (e) { if (e.status === 404) return false; throw e; } }
+  async function ensureBranch(repo, branch) {
+    try { await gh(`/repos/${repo}/branches/${encodeURIComponent(branch)}`); return; } catch (e) { if (e.status !== 404) throw e; }
+    const r = await gh(`/repos/${repo}`);
+    const head = await gh(`/repos/${repo}/git/ref/heads/${encodeURIComponent(r.data.default_branch)}`);
+    await gh(`/repos/${repo}/git/refs`, { method: "POST", body: { ref: `refs/heads/${branch}`, sha: head.data.object.sha } });
+  }
+  async function listSpaces(repo, branch) {
     try {
-      if (!jsonMode) {
-        const tools = [{
-          name: "apply_ops", description: "Apply a batch of edit operations to the UML model (the only way to change the diagram). Returns applied count, failed ops with reasons, and validator issues after the batch.",
-          inputSchema: { type: "object", properties: { ops: { type: "array", description: "Operations, see OPS in the instructions.", items: { type: "object" } } }, required: ["ops"] },
-          execute: (input, context) => {
-            if (context && context.signal && context.signal.aborted) throw new Error("stopped by user");
-            let ops = input.ops;
-            if (typeof ops === "string") ops = extractJSON(ops);
-            if (!Array.isArray(ops)) throw new Error("ops must be an array");
-            return agentApply(ops, "apply_ops");
-          }
-        }];
-        if (S.model.profile === "citygml") tools.push({
-          name: "get_citygml_classes", description: "Look up CityGML 3.0 classes by name: module, ancestors, own and inherited attributes, ADE hook name.",
-          inputSchema: { type: "object", properties: { names: { type: "array", items: { type: "string" } } }, required: ["names"] },
-          execute: (input) => { const names = Array.isArray(input.names) ? input.names.map(String) : [String(input.names || "")]; addActivity(`get_citygml_classes · ${names.join(", ")}`, "info"); return Core.libraryDetails(names); }
-        });
-        const res = await sample(input, { tools, signal: ctl.signal, modelTier: tier, onText: ({ text: t }) => { bubble.classList.remove("pending"); bubble.textContent = t; chat.scrollTop = chat.scrollHeight; } });
-        finalText = res.text.trim();
-        bubble.textContent = finalText;
-        if (res.truncated) addActivity("réponse coupée (limite de longueur)", "warn");
-      } else {
-        const out = await sample.json(input, { signal: ctl.signal, modelTier: tier, cache: false });
-        const ops = Array.isArray(out) ? out : out && Array.isArray(out.ops) ? out.ops : [];
-        agentApply(ops, "ops");
-        finalText = out && out.message ? String(out.message) : `${ops.length} opérations appliquées.`;
-        bubble.textContent = finalText;
-      }
-      bubble.classList.remove("pending");
-      chatTurns.push({ role: "user", content: text }, { role: "assistant", content: finalText });
-      if (undoStack.length > undoDepth) {
-        const foot = document.createElement("div"); foot.className = "mfoot2";
-        foot.innerHTML = `<button class="btn small" type="button">Annuler cette réponse</button>`;
-        foot.querySelector("button").addEventListener("click", (e) => { const before = snapshot(); S = JSON.parse(startSnap); pushUndo(before); recent = fresh(); fixSel(); afterChange(); e.target.disabled = true; e.target.textContent = "Réponse annulée"; });
-        bubble.appendChild(foot);
-      }
+      const r = await gh(`/repos/${repo}/contents/espaces?ref=${encodeURIComponent(branch)}`);
+      return (Array.isArray(r.data) ? r.data : []).filter((f) => f.type === "file" && /\.uml\.json$/.test(f.name)).map((f) => ({ repo, branch, path: f.path, name: f.name.replace(/\.uml\.json$/, "") }));
+    } catch (e) { if (e.status === 404) return []; throw e; }
+  }
+  // guess the repository from the GitHub Pages address: <owner>.github.io/<repo>/
+  function guessRepo() {
+    if (ghConf.repo) return ghConf.repo;
+    const h = location.hostname.match(/^([\w-]+)\.github\.io$/i), seg = location.pathname.split("/").filter(Boolean)[0];
+    return h && seg && !/\.html?$/.test(seg) ? `${h[1]}/${seg}` : "";
+  }
+  const validRepo = (r) => /^[\w.-]+\/[\w.-]+$/.test(r);
+
+  /* ---------- sync ---------- */
+  const spaceKey = (sp) => `${STORE_KEY}@${sp.repo}/${sp.branch}/${sp.path}`;
+  const busy = () => drag || !$("#inlineEd").hidden || !$("#inlineTa").hidden;
+  const pendingChanges = () => !!space && (snapshot() !== space.base || unpushed.size > 0);
+  function saveSpaceCache() { if (space) writeStore(spaceKey(space), { state: S, base: space.base, sha: space.sha, journal, unpushed: [...unpushed] }); }
+  function setSync(state, msg = "") { sync.state = state; sync.msg = msg; if (state === "ok") sync.at = Date.now(); renderCollabBtn(); renderSyncBox(); }
+
+  function applyRemote(remote) {
+    const before = S, now = snapshot();
+    journal = Core.mergeJournal(journal, remote.doc.journal);
+    const theirs = prepare(remote.doc.state), theirsStr = JSON.stringify(theirs);
+    let conflicts = [];
+    if (!space.base || now === space.base) S = theirs;
+    else { const m = Core.mergeStates(JSON.parse(space.base), S, theirs); S = prepare(m.state); conflicts = m.conflicts; }
+    space.base = theirsStr; space.sha = remote.sha; space.etag = remote.etag;
+    // what the others just did is highlighted, like an import
+    const d = Core.diffStates(before, S);
+    recent = fresh();
+    d.classes.added.forEach((n) => recent.added.add(n));
+    d.classes.changed.forEach((c) => recent.modified.add(c.name));
+    d.classes.renamed.forEach((r) => recent.modified.add(r.to));
+    logged = Core.clone(S);
+    fixSel();
+    afterChange({ inspector: !$("#inspector").contains(document.activeElement) });
+    if (conflicts.length) toast(`${conflicts.length} élément${conflicts.length > 1 ? "s" : ""} modifié${conflicts.length > 1 ? "s" : ""} en même temps par quelqu'un d'autre: ta version est gardée.`);
+    if (snapshot() !== space.base) schedulePush(500);
+    renderActivity();
+  }
+  function pull(opts) { if (!pullP) pullP = doPull(opts || {}).finally(() => { pullP = null; }); return pullP; }
+  async function doPull({ force = false }) {
+    if (!space || (!force && busy())) return;
+    try {
+      const remote = await readRemote(space, force ? null : space.etag);
+      if (!space) return;
+      if (remote && remote.sha !== space.sha) applyRemote(remote);
+      else if (remote) space.etag = remote.etag;
+      if (sync.state !== "sending") setSync(space.readOnly ? "ro" : pendingChanges() ? "dirty" : "ok");
+    } catch (e) { setSync("err", e.message); }
+  }
+  function schedulePush(delay = 2500) {
+    if (!space || space.readOnly) return;
+    clearTimeout(pushTimer);
+    if (sync.state !== "sending") setSync("dirty");
+    pushTimer = setTimeout(push, delay);
+  }
+  function commitMessage(entries) {
+    const mine = entries.filter((e) => e.uid === me.uid);
+    if (!mine.length) return `${myName()}: mise à jour du diagramme`;
+    const head = `${myName()}: ${mine[mine.length - 1].text}${mine.length > 1 ? ` (+${mine.length - 1})` : ""}`;
+    return mine.length > 1 ? head + "\n\n" + mine.map((e) => "- " + e.text).join("\n") : head;
+  }
+  async function push(attempt = 0) {
+    if (!space || space.readOnly) return;
+    if (pushing || busy()) { schedulePush(1200); return; }
+    if (!pendingChanges()) { setSync("ok"); return; }
+    pushing = true; setSync("sending");
+    const sp = space, snap = snapshot(), ids = [...unpushed];
+    try {
+      const sha = await writeRemote(sp, Core.spaceDoc(JSON.parse(snap), journal), commitMessage(journal.filter((e) => unpushed.has(e.id))));
+      if (space !== sp) return;
+      sp.sha = sha; sp.base = snap; sp.etag = null;
+      ids.forEach((id) => unpushed.delete(id));
+      saveSpaceCache();
+      setSync("ok");
     } catch (e) {
-      const code = e && e.code ? e.code : "upstream_error";
-      bubble.classList.remove("pending");
-      if (code === "cancelled") bubble.textContent = (e.text ? e.text + "\n\n" : "") + "Arrêté.";
-      else { bubble.classList.add("err"); bubble.textContent = (e.text ? e.text + "\n\n" : "") + (ERR_COPY[code] || "Erreur du service. Réessaie."); }
-      if (code === "tools_unavailable") toolsOK = false;
-      if (DISABLE_CODES.includes(code)) setAgentAvailable(false, ERR_COPY[code] || "Agent indisponible ici.");
-    } finally {
-      agentCtl = null; $("#btnSend").disabled = !sample; $("#btnStop").hidden = true;
-      render();
+      pushing = false;
+      // someone saved first: take their version, merge ours into it, save again
+      if ((e.status === 409 || e.status === 422) && attempt < 4 && space === sp) {
+        await new Promise((r) => setTimeout(r, 400 + attempt * 600));
+        await pull({ force: true });
+        return push(attempt + 1);
+      }
+      setSync("err", e.message);
+      if (e.status === 0 || e.status >= 500 || e.status === 409) schedulePush(15000);
+    } finally { pushing = false; }
+    if (pendingChanges()) schedulePush(1500);
+  }
+  function loop() {
+    clearTimeout(pollTimer);
+    if (!space) return;
+    const delay = !ghConf.token ? 75000 : document.hidden ? 60000 : 8000;
+    pollTimer = setTimeout(async () => { await pull(); loop(); }, delay);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!space) return;
+    if (document.hidden) { if (pendingChanges()) push(); }
+    else { pull(); loop(); }
+  });
+  window.addEventListener("beforeunload", (e) => { if (space && !space.readOnly && pendingChanges()) { push(); e.preventDefault(); e.returnValue = ""; } });
+
+  function rememberSpace(sp, name) {
+    const list = (readStore(SPACES_KEY) || []).filter((x) => !(x.repo === sp.repo && x.path === sp.path && x.branch === sp.branch));
+    list.unshift({ repo: sp.repo, branch: sp.branch, path: sp.path, name, t: Date.now() });
+    writeStore(SPACES_KEY, list.slice(0, 12));
+  }
+  const spaceUrl = (sp) => `${location.origin === "null" ? "" : location.origin}${location.pathname}?gh=${encodeURIComponent(sp.repo)}&f=${encodeURIComponent(sp.path)}${sp.branch !== "espaces" ? "&b=" + encodeURIComponent(sp.branch) : ""}`;
+
+  async function openSpace(sp) {
+    setSync("loading");
+    const remote = await readRemote(sp);
+    let readOnly = !ghConf.token;
+    if (!readOnly) { try { const r = await gh(`/repos/${sp.repo}`); readOnly = !(r.data.permissions && r.data.permissions.push); } catch (e) { readOnly = true; } }
+    clearTimeout(pushTimer); clearTimeout(pollTimer);
+    const cache = readStore(spaceKey(sp));
+    space = { repo: sp.repo, branch: sp.branch, path: sp.path, sha: null, base: null, etag: null, readOnly };
+    unpushed.clear();
+    journal = cache && Array.isArray(cache.journal) ? cache.journal : [];
+    // edits made last time and never saved (offline, tab closed): merge them in
+    if (cache && cache.state && cache.base && JSON.stringify(cache.state) !== cache.base && !readOnly) {
+      try { S = prepare(cache.state); space.base = cache.base; (cache.unpushed || []).forEach((id) => unpushed.add(id)); } catch (e) { space.base = null; }
+    }
+    undoStack = []; redoStack = [];
+    clearSel(); closeInline(false);
+    applyRemote(remote);
+    recent = fresh();
+    render(); fit();
+    history.replaceState(null, "", spaceUrl(space));
+    rememberSpace(space, S.model.name);
+    setSync(readOnly ? "ro" : pendingChanges() ? "dirty" : "ok");
+    loop();
+    renderActivity();
+  }
+  async function createSpace(repo) {
+    const branch = ghConf.branch || "espaces";
+    await ensureBranch(repo, branch);
+    const slug = String(S.model.name || "projet").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "projet";
+    const sp = { repo, branch, path: `espaces/${slug}.uml.json`, sha: null };
+    for (let i = 2; await exists(sp); i++) sp.path = `espaces/${slug}-${i}.uml.json`;
+    const e = logEvent(`a créé l'espace partagé « ${S.model.name} »`);
+    await writeRemote(sp, Core.spaceDoc(S, journal), `${myName()}: ${e.text}`);
+    writeStore(JOURNAL_KEY, journal);
+    await openSpace(sp);
+  }
+  async function leaveSpace() {
+    if (!space) return;
+    if (pendingChanges() && !space.readOnly) await push();
+    clearTimeout(pushTimer); clearTimeout(pollTimer);
+    space = null; unpushed.clear();
+    history.replaceState(null, "", location.pathname);
+    S = load() || prepare(exampleState());
+    journal = readStore(JOURNAL_KEY) || [];
+    logged = Core.clone(S);
+    undoStack = []; redoStack = []; clearSel(); recent = fresh(); closeInline(false);
+    afterChange(); fit();
+    setSync("off"); renderActivity();
+  }
+
+  /* ---------- header button ---------- */
+  const SYNC_TEXT = { loading: "Chargement…", ok: "Synchronisé", dirty: "Modifs en attente", sending: "Envoi…", err: "Erreur de synchro", ro: "Lecture seule" };
+  const SYNC_DOT = { loading: "info", ok: "ok", dirty: "info", sending: "info", err: "err", ro: "warn" };
+  function renderCollabBtn() {
+    const b = $("#btnCollab");
+    if (!space) { b.innerHTML = "Partager"; b.title = "Travailler à plusieurs sur ce diagramme"; return; }
+    const active = people().filter((p) => Date.now() - p.t < 15 * 60000).slice(0, 3);
+    b.innerHTML = `<span class="dot ${SYNC_DOT[sync.state] || "info"}"></span><span class="avs">${active.map((p) => avatar(p.name, p.uid)).join("")}</span>Partagé`;
+    b.title = `${SYNC_TEXT[sync.state] || ""}${sync.msg ? ": " + sync.msg : ""}`;
+  }
+
+  /* ---------- activity tab ---------- */
+  let actWho = "", actLayout = false;
+  function renderSyncBox() {
+    const box = $("#syncBox"); if (!box) return;
+    if (!space) { box.innerHTML = `<p>Historique de ce diagramme sur ce navigateur.</p><button class="btn small" id="actShare">Travailler à plusieurs…</button>`; return; }
+    const st = sync.state === "ok" && sync.at ? `Synchronisé ${ago(sync.at)}` : SYNC_TEXT[sync.state] || "";
+    box.innerHTML = `<p class="syncline"><span class="dot ${SYNC_DOT[sync.state] || "info"}"></span><span>${esc(st)}${sync.msg ? ` · ${esc(sync.msg)}` : ""}</span></p>
+      <p class="mono small"><a href="https://github.com/${esc(space.repo)}/commits/${encodeURIComponent(space.branch)}/${esc(encPath(space.path))}" target="_blank" rel="noopener">${esc(space.repo)} · ${esc(space.path.replace(/^espaces\//, ""))}</a></p>`;
+  }
+  function renderActivity() {
+    renderCollabBtn(); renderSyncBox();
+    const pane = $("#pane-activity"); if (!pane || pane.hidden) return;
+    const ps = people();
+    $("#people").innerHTML = ps.length > 1 || space ? ps.map((p) => `<button class="person${actWho === p.uid ? " on" : ""}" data-uid="${esc(p.uid)}" title="Filtrer sur ${esc(p.name)}">${avatar(p.name, p.uid)}<span><b>${esc(who(p))}</b><small>${Date.now() - p.t < 5 * 60000 ? '<span class="dot ok"></span> actif' : esc(ago(p.t))} · ${p.n} modif.</small></span></button>`).join("") : "";
+    const list = journal.filter((e) => (!actWho || e.uid === actWho) && (actLayout || e.kind !== "layout")).slice(-200).reverse();
+    $("#journal").innerHTML = list.length ? list.map((e) => `<li data-ref="${esc((e.refs || [])[0] || "")}"${(e.refs || []).length ? ' class="go" title="Afficher sur le diagramme"' : ""}>${avatar(e.name, e.uid)}<div><p><b>${esc(who(e))}</b> ${esc(e.text)}</p><small>${esc(ago(e.t))}${space && unpushed.has(e.id) ? " · pas encore envoyé" : ""}</small></div></li>`).join("")
+      : `<li class="empty">Rien pour l'instant. Chaque modification apparaîtra ici avec son auteur et l'heure.</li>`;
+  }
+  $("#left").addEventListener("click", (ev) => {
+    if (ev.target.closest("#actShare")) return openCollab();
+    const p = ev.target.closest(".person");
+    if (p) { actWho = actWho === p.dataset.uid ? "" : p.dataset.uid; renderActivity(); return; }
+    const li = ev.target.closest("#journal li.go");
+    if (!li) return;
+    const ref = li.dataset.ref;
+    if (ref.startsWith("note:")) { const id = ref.slice(5); if (S.model.notes.some((n) => n.id === id)) select({ kind: "note", id }); else toast("Cette note a été supprimée depuis."); }
+    else if (Core.findClass(S.model, ref)) { select({ kind: "node", id: ref }); if (geo[ref]) centerOn(ref); }
+    else toast(`${ref} n'existe plus (supprimée ou renommée depuis).`);
+  });
+  $("#actLayout").addEventListener("change", (e) => { actLayout = e.target.checked; renderActivity(); });
+  setInterval(() => { if (!document.hidden) renderActivity(); }, 30000);
+
+  /* ---------- the "Partager" dialog ---------- */
+  const TOKEN_HELP = `<details class="help"><summary>Comment obtenir un jeton GitHub (1 minute)</summary>
+    <ol><li>Ouvre <a href="https://github.com/settings/tokens/new?scopes=repo&amp;description=UML%20Editor" target="_blank" rel="noopener">ce lien</a> (case <b>repo</b> déjà cochée), choisis une durée, clique <b>Generate token</b>.</li>
+    <li>Copie le jeton (ghp_…) et colle-le ci-dessus.</li></ol>
+    <p>Chaque membre utilise son propre jeton: le propriétaire du dépôt ajoute les autres dans <b>Settings → Collaborators</b>. Le jeton reste dans ce navigateur et n'est envoyé qu'à GitHub.</p></details>`;
+  function openCollab({ pending = null, error = "" } = {}) {
+    if (space && !pending) return openSpacePanel();
+    const recentList = (readStore(SPACES_KEY) || []).slice(0, 5);
+    openModal("Travailler à plusieurs", `
+      ${pending ? `<p class="callout">Tu as ouvert le lien d'un espace partagé: <b class="mono">${esc(pending.repo)} · ${esc(pending.path.replace(/^espaces\//, ""))}</b>.</p>` : `<p>Le diagramme est enregistré dans un dépôt GitHub. Chacun travaille dans son navigateur, voit les changements des autres en quelques secondes, et chaque modification est signée de son nom et datée.</p>`}
+      ${error ? `<p class="callout err">${esc(error)}</p>` : ""}
+      <label class="fld">Ton nom <input id="cName" value="${esc(me.name)}" placeholder="Ex. Yassine" autocomplete="name"></label>
+      <label class="fld">Dépôt GitHub <input id="cRepo" class="mono" value="${esc(pending ? pending.repo : guessRepo())}" placeholder="propriétaire/dépôt" spellcheck="false"></label>
+      <label class="fld">Jeton GitHub <input id="cToken" type="password" class="mono" value="${esc(ghConf.token)}" placeholder="ghp_…" spellcheck="false" autocomplete="off"></label>
+      ${TOKEN_HELP}
+      <p id="cStatus" class="cstatus" aria-live="polite"></p>
+      <div id="cSpaces"></div>
+      ${recentList.length && !pending ? `<div class="recent"><h4>Ouverts récemment</h4>${recentList.map((x, i) => `<button class="linkbtn" data-recent="${i}">${esc(x.name || x.path)} <small class="mono">${esc(x.repo)}</small></button>`).join("")}</div>` : ""}`,
+      pending ? `<button class="btn" id="cRO">Ouvrir en lecture seule</button><button class="btn primary" id="cJoin">Rejoindre</button>`
+        : `<button class="btn" id="cCheck">Voir les espaces du dépôt</button><button class="btn primary" id="cCreate">Partager ce diagramme</button>`);
+    const status = (t, cls = "") => { const s = $("#cStatus"); s.className = "cstatus " + cls; s.textContent = t; };
+    // saves name, repo and token, and checks them against GitHub
+    async function connect({ needWrite = true } = {}) {
+      const name = $("#cName").value.trim(), repo = $("#cRepo").value.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$|\/$/g, ""), token = $("#cToken").value.trim();
+      if (!name) { status("Indique ton nom: il apparaît sur tes notes et dans l'historique.", "err"); $("#cName").focus(); return null; }
+      if (!validRepo(repo)) { status("Dépôt attendu sous la forme propriétaire/dépôt.", "err"); $("#cRepo").focus(); return null; }
+      if (needWrite && !token) { status("Il faut un jeton GitHub pour enregistrer (voir l'aide ci-dessous).", "err"); $("#cToken").focus(); return null; }
+      me.name = name; writeStore(ME_KEY, me);
+      Object.assign(ghConf, { repo, token }); writeStore(GH_KEY, ghConf);
+      if (!token) return { repo };
+      status("Vérification auprès de GitHub…");
+      try {
+        const u = await gh("/user"); ghConf.login = u.data.login; writeStore(GH_KEY, ghConf);
+        const r = await gh(`/repos/${repo}`);
+        if (needWrite && !(r.data.permissions && r.data.permissions.push)) { status(`Connecté en tant que ${u.data.login}, mais sans droit d'écriture sur ${repo}: demande au propriétaire de t'ajouter dans Settings → Collaborators.`, "err"); return null; }
+        status(`Connecté en tant que ${u.data.login} · accès en écriture à ${repo}.`, "ok");
+        return { repo };
+      } catch (e) { status(e.message, "err"); return null; }
+    }
+    async function showSpaces(repo) {
+      const list = await listSpaces(repo, ghConf.branch || "espaces");
+      $("#cSpaces").innerHTML = list.length ? `<h4>Espaces dans ${esc(repo)}</h4>${list.map((x, i) => `<button class="linkbtn" data-space="${i}">${esc(x.name)}</button>`).join("")}` : `<p class="small">Aucun espace dans ce dépôt pour l'instant.</p>`;
+      $("#cSpaces").onclick = (ev) => { const b = ev.target.closest("[data-space]"); if (b) go(() => openSpace(list[+b.dataset.space])); };
+    }
+    async function go(fn) {
+      $$("#mFoot button, #mBody button").forEach((b) => (b.disabled = true));
+      try { await fn(); closeModal(); toast("Espace partagé ouvert: tes modifications sont enregistrées sur GitHub."); }
+      catch (e) { status(e.message, "err"); setSync(space ? sync.state : "off"); }
+      finally { $$("#mFoot button, #mBody button").forEach((b) => (b.disabled = false)); }
+    }
+    if (pending) {
+      $("#cJoin").addEventListener("click", async () => { if (await connect()) go(() => openSpace(pending)); });
+      $("#cRO").addEventListener("click", async () => { if (await connect({ needWrite: false })) go(() => openSpace(pending)); });
+    } else {
+      $("#cCheck").addEventListener("click", async () => { const c = await connect({ needWrite: false }); if (c) { try { await showSpaces(c.repo); } catch (e) { status(e.message, "err"); } } });
+      $("#cCreate").addEventListener("click", async () => { const c = await connect(); if (c) go(() => createSpace(c.repo)); });
+      $$("[data-recent]").forEach((b) => b.addEventListener("click", async () => { const x = recentList[+b.dataset.recent]; $("#cRepo").value = x.repo; if (await connect({ needWrite: false })) go(() => openSpace(x)); }));
+    }
+    setTimeout(() => (me.name ? $("#cToken") : $("#cName")).focus(), 30);
+  }
+  function openSpacePanel() {
+    const url = spaceUrl(space), ps = people();
+    openModal("Espace partagé", `
+      <label class="fld">Lien à envoyer aux membres <span class="row2"><input id="sUrl" class="mono" readonly value="${esc(url)}"><button class="btn" id="sCopy">Copier</button></span></label>
+      <p class="small">Ils doivent être collaborateurs du dépôt <b class="mono">${esc(space.repo)}</b> (Settings → Collaborators) et coller leur propre jeton GitHub. Sans jeton, un dépôt public s'ouvre en lecture seule.</p>
+      <p class="syncline"><span class="dot ${SYNC_DOT[sync.state] || "info"}"></span><span>${esc(SYNC_TEXT[sync.state] || "")}${sync.msg ? " · " + esc(sync.msg) : ""}</span></p>
+      ${space.readOnly ? `<p class="callout">Lecture seule: tu vois les changements des autres, mais les tiens restent sur ce navigateur. Ajoute un jeton avec droit d'écriture pour participer.</p>` : ""}
+      <label class="fld">Ton nom <input id="sName" value="${esc(me.name)}" placeholder="Ex. Yassine"></label>
+      ${ps.length ? `<div><h4>Membres</h4><div class="plist">${ps.map((p) => `<span class="pchip">${avatar(p.name, p.uid)}${esc(who(p))} <small>${esc(ago(p.t))}</small></span>`).join("")}</div></div>` : ""}
+      <p class="small"><a href="https://github.com/${esc(space.repo)}/commits/${encodeURIComponent(space.branch)}/${esc(encPath(space.path))}" target="_blank" rel="noopener">Historique complet sur GitHub (un commit par enregistrement) ↗</a></p>`,
+      `${space.readOnly ? `<button class="btn" id="sToken">Ajouter un jeton…</button>` : ""}<button class="btn danger" id="sLeave">Quitter l'espace</button><button class="btn primary" id="sOk">Fermer</button>`);
+    $("#sCopy").addEventListener("click", (e) => copyText(url, e.target, $("#sUrl")));
+    $("#sName").addEventListener("change", (e) => { me.name = e.target.value.trim(); writeStore(ME_KEY, me); renderActivity(); });
+    $("#sOk").addEventListener("click", closeModal);
+    $("#sLeave").addEventListener("click", async () => { closeModal(); await leaveSpace(); toast("Tu es revenu à ton diagramme local. L'espace reste sur GitHub."); });
+    if (space.readOnly) $("#sToken").addEventListener("click", () => { const sp = { repo: space.repo, branch: space.branch, path: space.path }; closeModal(); openCollab({ pending: sp }); });
+  }
+  $("#btnCollab").addEventListener("click", () => openCollab());
+
+  async function collabInit() {
+    journal = readStore(JOURNAL_KEY) || [];
+    logged = Core.clone(S);
+    setSync("off");
+    renderActivity();
+    const q = new URLSearchParams(location.search);
+    const repo = q.get("gh"), path = q.get("f");
+    if (repo && path && validRepo(repo)) {
+      const sp = { repo, branch: q.get("b") || "espaces", path };
+      try { await openSpace(sp); if (!me.name || space.readOnly) openCollab(); }
+      catch (e) { setSync("off"); openCollab({ pending: sp, error: e.message }); }
     }
   }
-  $("#askForm").addEventListener("submit", (e) => {
-    e.preventDefault();
-    const t = $("#ask").value.trim(); if (!t) return;
-    if (!sample) { $("#ext").open = true; toast("Agent intégré indisponible ici: utilise « Autre LLM »."); return; }
-    $("#ask").value = "";
-    runAgent(t);
-  });
-  $("#ask").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $("#askForm").requestSubmit(); } });
-  $("#btnStop").addEventListener("click", () => { if (agentCtl) agentCtl.abort(); });
-  function setAgentAvailable(on, why) {
-    const a = $("#avail");
-    a.classList.toggle("off", !on);
-    a.textContent = on ? "Claude, sur ton compte. Chaque réponse s'annule d'un clic." : why;
-    $("#btnSend").disabled = !on;
-    if (!on) $("#ext").open = true;
-  }
-  $("#btnCopyPrompt").addEventListener("click", async (e) => {
-    const prompt = systemBlock(true) + "\n\n" + stateBlock($("#ask").value.trim() || "(décris ta demande ici)");
-    await copyText(prompt, e.target, null);
-    if (e.target.textContent.startsWith("Ctrl")) openModal("Prompt à copier", `<textarea readonly>${esc(prompt)}</textarea>`, "");
-  });
-  $("#btnApplyExt").addEventListener("click", () => {
-    try {
-      const data = extractJSON($("#extOps").value);
-      const ops = Array.isArray(data) ? data : data && Array.isArray(data.ops) ? data.ops : null;
-      if (!ops) throw new Error('il faut {"ops": [...]} ou un tableau');
-      recent = fresh();
-      if (data.message) addMsg("agent", String(data.message));
-      agentApply(ops, "autre LLM");
-      $("#extOps").value = "";
-    } catch (err) { addActivity("réponse illisible · " + err.message, "err"); }
-  });
 
   /* ---------------- start ---------------- */
   async function init() {
@@ -3934,20 +4336,14 @@ ${request}`;
     twCache.clear();
     S = load() || prepare(exampleState());
     syncViewMenu();
-    addMsg("agent", "Je modifie le modèle par petites opérations, jamais une image: tout ce que je fais reste éditable à la main et s'annule d'un clic.");
     afterChange();
     fit();
     window.addEventListener("resize", () => applyView());
-    window.__uml = { get state() { return S; }, importSources };
+    window.__uml = { get state() { return S; }, get journal() { return journal; }, get space() { return space; }, collab: { pull: (o) => pull(o), push: () => push() }, importSources };
+    collabInit();
 
-    if (inClaude) {
-      try { sample = await window.claude.use("sample"); } catch (e) { sample = null; }
-      if (sample) { try { const lim = await sample.limits(); toolsOK = !!(lim && lim.tools); } catch (e) { toolsOK = false; } }
-      setAgentAvailable(!!sample, "Agent intégré indisponible dans cette vue. « Autre LLM » ci-dessous fonctionne partout.");
-      try { downloads = await window.claude.use("downloads"); } catch (e) { downloads = null; }
-    } else {
-      setAgentAvailable(false, "L'agent intégré ne fonctionne que dans Claude. « Autre LLM » ci-dessous fonctionne partout.");
-    }
+    // inside Claude, files are saved through its downloads API
+    if (inClaude) { try { downloads = await window.claude.use("downloads"); } catch (e) { downloads = null; } }
   }
   init();
 })();
