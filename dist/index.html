@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>UML Editor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='3' width='14' height='11' rx='2' fill='%231d5fd1'/%3E%3Crect x='16' y='18' width='14' height='11' rx='2' fill='%231d5fd1'/%3E%3Cpath d='M9 14v9.5h7' stroke='%231d5fd1' stroke-width='2.2' fill='none'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400;1,600&amp;display=swap" rel="stylesheet">
@@ -3962,17 +3963,33 @@ const Core = (() => {
     logged = Core.clone(S);
     const desc = Core.describeDiff(d);
     if (!desc.text) return;
-    // typing in a field, or dragging boxes around, makes one line, not fifty
     const last = journal[journal.length - 1];
-    const same = (a, b) => a.replace(/«.*»/g, "") === b.replace(/«.*»/g, "");
-    const mergeable = last && last.uid === me.uid && last.kind === desc.kind && (!space || unpushed.has(last.id)) &&
-      (desc.kind === "layout" ? now - last.t < 120000 : now - last.t < 45000 && same(last.text, desc.text) && last.refs.join() === desc.refs.join());
-    if (mergeable) { last.t = now; last.text = desc.kind === "layout" && last.text !== desc.text ? "a réorganisé le diagramme" : desc.text; }
+    const mine = last && last.uid === me.uid && (!space || unpushed.has(last.id));
+    // "+ Classe" or "+ Note", then typing its name or its text: one line, "a ajouté la classe Gare"
+    const justAdded = mine && now - last.t < 120000 && last.text.startsWith("a ajouté ");
+    const rn = d.classes.renamed[0];
+    const NOTE_ADD = "a ajouté une note ", NOTE_EDIT = "a modifié la note ";
+    if (justAdded && rn && desc.text === `a renommé ${rn.from} en ${rn.to}` && last.refs.includes(rn.from)) {
+      const re = new RegExp(`(^|[^\\w])${rn.from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`, "g");
+      last.text = last.text.replace(re, (m0, before) => before + rn.to);
+      last.refs = last.refs.map((x) => (x === rn.from ? rn.to : x));
+      last.t = now;
+    }
+    else if (justAdded && last.text.startsWith(NOTE_ADD) && desc.text.startsWith(NOTE_EDIT) && desc.refs.join() === last.refs.join()) {
+      last.text = NOTE_ADD + desc.text.slice(NOTE_EDIT.length); last.t = now;
+    }
     else {
-      const e = { id: entryId(now), t: now, uid: me.uid, name: myName(), text: desc.text, refs: desc.refs, kind: desc.kind };
-      journal.push(e);
-      if (journal.length > 400) journal.splice(0, journal.length - 400);
-      if (space) unpushed.add(e.id);
+      // typing in a field, or dragging boxes around, makes one line, not fifty
+      const same = (a, b) => a.replace(/«.*»/g, "") === b.replace(/«.*»/g, "");
+      const mergeable = mine && last.kind === desc.kind &&
+        (desc.kind === "layout" ? now - last.t < 120000 : now - last.t < 45000 && same(last.text, desc.text) && last.refs.join() === desc.refs.join());
+      if (mergeable) { last.t = now; last.text = desc.kind === "layout" && last.text !== desc.text ? "a réorganisé le diagramme" : desc.text; }
+      else {
+        const e = { id: entryId(now), t: now, uid: me.uid, name: myName(), text: desc.text, refs: desc.refs, kind: desc.kind };
+        journal.push(e);
+        if (journal.length > 400) journal.splice(0, journal.length - 400);
+        if (space) unpushed.add(e.id);
+      }
     }
     if (space) schedulePush(); else writeStore(JOURNAL_KEY, journal);
     renderActivity();
