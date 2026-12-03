@@ -3887,13 +3887,15 @@ const Core = (() => {
 
   /* ---------------- collaboration: who did what, and shared diagrams ----------------
      Nobody configures anything: "Partager" gives a link, whoever opens it types a first name and works on the
-     same diagram, live. The diagram is kept in a small online database (Firebase Realtime Database, created once
-     by whoever deploys the site: CLOUD_URL below; rules in src/cloud-rules.json). The link's random id is the
-     access: anyone who has the link can edit, nobody can list the diagrams.
-     Node /spaces/<id> = { v, doc, by, t }. The rules only accept a write whose v is the current v + 1, so two
-     saves at once cannot overwrite each other: the refused one merges the other's work (Core.mergeStates) and
-     saves again. Without CLOUD_URL the "Partager" button is hidden and the history stays on this browser.      */
-  const CLOUD_URL = (window.UML_CLOUD_URL || "").replace(/\/+$/, "");
+     same diagram. The diagram is kept by a small online service (a Cloudflare Worker with a D1 database, deployed
+     once by whoever runs the site: CLOUD_URL below; its code is in cloud/). The link's random id is the access:
+     anyone who has the link can edit, nobody can list or delete the diagrams.
+     /spaces/<id> = { v, doc, by, t }. The service only accepts a save whose v is the current v + 1, so two saves
+     at once cannot overwrite each other: the refused one (409) merges the other's work (Core.mergeStates) and
+     saves again. Each open diagram checks /spaces/<id>/v every few seconds.
+     Without CLOUD_URL the "Partager" button is hidden and the history stays on this browser.
+     window.UML_CLOUD_URL, set before the page loads, overrides it (tests; "" turns sharing off).               */
+  const CLOUD_URL = String(window.UML_CLOUD_URL ?? "https://uml-editor-api.uml-editor-api.workers.dev").replace(/\/+$/, "");
   const ME_KEY = "uml-agent-me", SPACES_KEY = "uml-agent-shared", JOURNAL_KEY = "uml-agent-journal";
   const me = Object.assign({ uid: "", name: "" }, readStore(ME_KEY) || {});
   if (!me.uid) { me.uid = Math.random().toString(36).slice(2, 10); writeStore(ME_KEY, me); }
@@ -3902,7 +3904,7 @@ const Core = (() => {
   let logged = null;            // the state the journal last described
   const unpushed = new Set();   // journal entries not saved yet
   const sync = { state: "off", msg: "", at: 0 };
-  let pushTimer = null, pollTimer = null, pushing = false, pullP = null, lastPush = 0, es = null, pendingRemote = null;
+  let pushTimer = null, pollTimer = null, pushing = false, pullP = null, lastPush = 0, pendingRemote = null;
 
   /* ---------- journal ---------- */
   // called by afterChange: describes what changed since last time, in the name of whoever is at this keyboard
@@ -3972,11 +3974,13 @@ const Core = (() => {
     return `<section class="isec who"><p>${avatar(nameOf(last), last.uid)}<span>Dernière modif. par <b>${esc(who(last))}</b>, ${esc(ago(last.t))}${es_.length > 1 && first.uid !== last.uid ? ` · d'abord par ${esc(who(first))}` : ""}</span></p></section>`;
   }
 
-  /* ---------- the online database (REST, no library) ---------- */
-  const cloudUrl = (path) => `${CLOUD_URL}/spaces/${path}.json`;
+  /* ---------- the online service ---------- */
+  const cloudUrl = (path) => `${CLOUD_URL}/spaces/${path}`;
   function cloudError(status) {
     if (status === 0) return "Pas de connexion: tes modifications sont gardées et partiront dès le retour du réseau.";
-    if (status === 401 || status === 403) return "Enregistrement refusé.";
+    if (status === 404) return "Ce lien ne mène à aucun diagramme: il a peut-être été mal copié.";
+    if (status === 413) return "Ce diagramme est trop gros pour être partagé.";
+    if (status === 429) return "Trop de monde en même temps: on réessaie dans un instant.";
     return `Enregistrement impossible pour l'instant (erreur ${status}).`;
   }
   async function cloud(path, { method = "GET", body } = {}) {
@@ -4037,37 +4041,17 @@ const Core = (() => {
     if (!space) return;
     const id = space.id;
     try {
-      if (!force) { const v = await cloud(`${id}/v`); if (!space || space.id !== id || typeof v !== "number" || v <= space.v) { if (space && sync.state === "offline") settled(); return; } }
+      if (!force) { const r = await cloud(`${id}/v`); if (!space || space.id !== id || !r || typeof r.v !== "number" || r.v <= space.v) { if (space && sync.state === "offline") settled(); return; } }
       const remote = parseNode(await cloud(id));
       if (space && space.id === id && remote) offerRemote(remote);
       if (space && sync.state !== "sending") settled();
     } catch (e) { setSync(e.status === 0 ? "offline" : "err", e.message); }
   }
-  // live updates: the database streams every change (server-sent events); a slow check stays as a safety net
-  function listen() {
-    stopListening();
-    if (!space || typeof EventSource === "undefined") return;
-    const id = space.id;
-    let node = null;
-    es = new EventSource(cloudUrl(id));
-    const onData = (ev, patch) => {
-      if (!space || space.id !== id) return;
-      let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
-      if (!msg || typeof msg.path !== "string") return;
-      if (msg.path === "/") node = patch ? Object.assign(node || {}, msg.data) : msg.data;
-      else { node = node || {}; node[msg.path.replace(/^\//, "").split("/")[0]] = msg.data; }
-      offerRemote(parseNode(node));
-      if (sync.state === "offline") settled();
-    };
-    es.addEventListener("put", (ev) => onData(ev, false));
-    es.addEventListener("patch", (ev) => onData(ev, true));
-    es.onerror = () => { if (space && space.id === id && sync.state !== "sending" && es && es.readyState !== EventSource.OPEN) setSync("offline", "Reconnexion…"); };
-  }
-  function stopListening() { if (es) { es.close(); es = null; } }
+  // the others' changes: a tiny version check every few seconds while the page is visible
   function loop() {
     clearTimeout(pollTimer);
     if (!space) return;
-    pollTimer = setTimeout(async () => { await pull(); loop(); }, document.hidden ? 60000 : 20000);
+    pollTimer = setTimeout(async () => { await pull(); loop(); }, document.hidden ? 30000 : 3500);
   }
   // a second after the last edit, and at most every 3 s
   function schedulePush(delay = 1000, { now = false } = {}) {
@@ -4093,12 +4077,12 @@ const Core = (() => {
     } catch (e) {
       pushing = false;
       // refused: someone saved first. Take their version, merge ours into it, save again
-      if ((e.status === 401 || e.status === 403) && attempt < 5 && space === sp) {
+      if (e.status === 409 && attempt < 5 && space === sp) {
         await pull({ force: true });
         return push(attempt + 1);
       }
-      setSync(e.status === 0 ? "offline" : "err", e.status === 401 || e.status === 403 ? "Le diagramme est peut-être trop gros pour être enregistré." : e.message);
-      if (e.status === 0 || e.status >= 500) schedulePush(10000);
+      setSync(e.status === 0 ? "offline" : "err", e.message);
+      if (e.status === 0 || e.status === 429 || e.status >= 500) schedulePush(10000);
     } finally { pushing = false; }
     if (pendingChanges()) schedulePush(800);
   }
@@ -4119,10 +4103,9 @@ const Core = (() => {
 
   async function openSpace(id) {
     setSync("loading");
-    const node = await cloud(id);
-    const remote = parseNode(node);
-    if (!remote) { const err = new Error("Ce lien ne mène à aucun diagramme: il a peut-être été mal copié."); err.status = 404; throw err; }
-    clearTimeout(pushTimer); clearTimeout(pollTimer); stopListening();
+    const remote = parseNode(await cloud(id));
+    if (!remote) { const err = new Error(cloudError(404)); err.status = 404; throw err; }
+    clearTimeout(pushTimer); clearTimeout(pollTimer);
     const cache = readStore(spaceKey(id));
     space = { id, v: 0, base: null };
     unpushed.clear(); pendingRemote = null;
@@ -4139,7 +4122,7 @@ const Core = (() => {
     history.replaceState(null, "", spaceUrl(id));
     rememberSpace(id, S.model.name);
     settled();
-    listen(); loop();
+    loop();
     renderActivity();
   }
   async function createSpace() {
@@ -4149,7 +4132,7 @@ const Core = (() => {
     let id = newId();
     for (let i = 0; ; i++) {
       try { await writeNode(id, 1, Core.spaceDoc(S, journal)); break; }
-      catch (err) { if ((err.status === 401 || err.status === 403) && i < 2) { id = newId(); continue; } journal = journal.filter((x) => x !== e); throw err; }
+      catch (err) { if (err.status === 409 && i < 2) { id = newId(); continue; } journal = journal.filter((x) => x !== e); throw err; }
     }
     writeStore(JOURNAL_KEY, journal);
     await openSpace(id);
@@ -4157,7 +4140,7 @@ const Core = (() => {
   async function leaveSpace() {
     if (!space) return;
     if (pendingChanges()) { clearTimeout(pushTimer); await push(); }
-    clearTimeout(pushTimer); clearTimeout(pollTimer); stopListening();
+    clearTimeout(pushTimer); clearTimeout(pollTimer);
     space = null; unpushed.clear(); pendingRemote = null;
     history.replaceState(null, "", location.pathname);
     S = load() || prepare(exampleState());
